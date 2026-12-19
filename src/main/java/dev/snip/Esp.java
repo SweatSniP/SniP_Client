@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 import java.util.ArrayList;
@@ -79,8 +80,8 @@ public final class Esp {
         for (int dx = -rad; dx <= rad; dx++) {
             for (int dz = -rad; dz <= rad; dz++) {
                 ChunkAccess chunk = level.getChunk(pcx + dx, pcz + dz, ChunkStatus.FULL, false);
-                if (chunk == null) continue;
-                for (BlockEntity be : chunk.getBlockEntities().values()) {
+                if (!(chunk instanceof LevelChunk levelChunk)) continue;
+for (BlockEntity be : levelChunk.getBlockEntities().values()) {
                     String id = BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).getPath();
                     Cat cat = classify(id);
                     if (cat == null || !cfg.espOn(cat)) continue;
