@@ -3,21 +3,22 @@ package dev.snip;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.ToIntFunction;
 
-/** One detector: scores loaded chunks by the blocks inside them and remembers chunks over the threshold. */
+/**
+ * One detector. Scans loaded chunks nearest-first within a time budget, remembers every scored chunk,
+ * and exposes the ones at or above the current threshold (so changing the threshold needs no rescan).
+ */
 public class Finder {
     public record Hit(int chunkX, int chunkZ, int score, int x1, int y1, int z1, int x2, int y2, int z2) {
         public double cx() { return (x1 + x2 + 1) / 2.0; }
@@ -36,17 +37,22 @@ public class Finder {
     public final int defaultThreshold;
 
     public boolean enabled = false;
+    public boolean tracer = true;
     public int threshold;
 
-    private final ToIntFunction<String> weight;
-    private final Bonus bonus;
-
-    public final Map<Long, Hit> hits = new ConcurrentHashMap<>();
+    private final Analyzer analyzer;
+    private final Map<Long, Hit> all = new HashMap<>();
     private final Set<Long> scanned = new HashSet<>();
+    private List<Hit> shown = List.of();
+
     private Object lastLevel;
+    private int lastPcx = Integer.MIN_VALUE, lastPcz, lastRad;
+    private int cursor, idle;
+
+    private static final Map<Integer, int[][]> OFFSETS = new HashMap<>();
 
     public Finder(String id, String title, String description, int defaultThreshold,
-                  int r, int g, int b, ToIntFunction<String> weight, Bonus bonus) {
+                  int r, int g, int b, Analyzer analyzer) {
         this.id = id;
         this.title = title;
         this.description = description;
@@ -55,24 +61,45 @@ public class Finder {
         this.r = r;
         this.g = g;
         this.b = b;
-        this.weight = weight;
-        this.bonus = bonus;
+        this.analyzer = analyzer;
+    }
+
+    public List<Hit> shown() { return shown; }
+    public int found() { return shown.size(); }
+
+    public void refresh() {
+        shown = all.values().stream().filter(h -> h.score() >= threshold).toList();
     }
 
     public void clear() {
-        hits.clear();
+        all.clear();
         scanned.clear();
+        shown = List.of();
+        cursor = 0;
+        lastPcx = Integer.MIN_VALUE;
     }
 
     private static long key(int cx, int cz) {
         return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
     }
 
-    private static String idOf(BlockState state) {
-        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+    /** All chunk offsets within a radius, sorted nearest-first. */
+    private static int[][] offsets(int rad) {
+        return OFFSETS.computeIfAbsent(rad, rr -> {
+            int[][] list = new int[(2 * rr + 1) * (2 * rr + 1)][];
+            int n = 0;
+            for (int dx = -rr; dx <= rr; dx++) {
+                for (int dz = -rr; dz <= rr; dz++) {
+                    if (dx * dx + dz * dz <= rr * rr + rr) list[n++] = new int[]{dx, dz};
+                }
+            }
+            int[][] out = Arrays.copyOf(list, n);
+            Arrays.sort(out, Comparator.comparingInt(o -> o[0] * o[0] + o[1] * o[1]));
+            return out;
+        });
     }
 
-    public void tick(Minecraft mc, SnipConfig cfg) {
+    public void tick(Minecraft mc, SnipConfig cfg, long budgetNanos) {
         ClientLevel level = mc.level;
         LocalPlayer player = mc.player;
         if (level == null || player == null) return;
@@ -81,80 +108,52 @@ public class Finder {
             clear();
             lastLevel = level;
         }
-        if (player.tickCount % 2 != 0) return;
 
         int pcx = player.blockPosition().getX() >> 4;
         int pcz = player.blockPosition().getZ() >> 4;
-        int rad = Math.min(cfg.range, mc.options.renderDistance().get());
-        int budget = 4;
+        int rad = Math.max(2, Math.min(cfg.range, mc.options.renderDistance().get()));
+        if (pcx != lastPcx || pcz != lastPcz || rad != lastRad) {
+            cursor = 0;
+            lastPcx = pcx;
+            lastPcz = pcz;
+            lastRad = rad;
+        }
 
-        outer:
-        for (int dx = -rad; dx <= rad; dx++) {
-            for (int dz = -rad; dz <= rad; dz++) {
-                if (budget <= 0) break outer;
-                int cx = pcx + dx;
-                int cz = pcz + dz;
-                long k = key(cx, cz);
-                if (scanned.contains(k)) continue;
-                ChunkAccess chunk = level.getChunk(cx, cz, ChunkStatus.FULL, false);
-                if (chunk == null) continue;
-                scanned.add(k);
-                budget--;
-                scan(mc, level, chunk, cx, cz, cfg);
+        int[][] offs = offsets(rad);
+        if (cursor >= offs.length) {
+            // Everything nearby is done; retry skipped (not yet loaded) chunks once a second.
+            if (++idle >= 20) {
+                cursor = 0;
+                idle = 0;
+            }
+            return;
+        }
+
+        long start = System.nanoTime();
+        boolean changed = false;
+        while (cursor < offs.length) {
+            if (System.nanoTime() - start > budgetNanos) break;
+            int[] o = offs[cursor++];
+            int cx = pcx + o[0];
+            int cz = pcz + o[1];
+            long k = key(cx, cz);
+            if (scanned.contains(k)) continue;
+
+            ChunkAccess chunk = level.getChunk(cx, cz, ChunkStatus.FULL, false);
+            if (chunk == null) continue;
+            scanned.add(k);
+
+            Hit hit = analyzer.analyze(level, chunk, cx, cz);
+            if (hit == null) continue;
+            all.put(k, hit);
+            changed = true;
+
+            if (hit.score() >= threshold && cfg.chatAlerts) {
+                player.displayClientMessage(Component.literal(String.format(
+                    "[SniP] %s: score %d at %d, %d, %d (chunk %d, %d)",
+                    title, hit.score(), (int) hit.cx(), (int) hit.cy(), (int) hit.cz(), cx, cz)), false);
             }
         }
-    }
-
-    private void scan(Minecraft mc, ClientLevel level, ChunkAccess chunk, int cx, int cz, SnipConfig cfg) {
-        LevelChunkSection[] sections = chunk.getSections();
-        int bottomSection = level.dimensionType().minY() >> 4;
-        int startX = cx << 4;
-        int startZ = cz << 4;
-
-        int total = 0;
-        Map<String, Integer> counts = new HashMap<>();
-        int x1 = Integer.MAX_VALUE, y1 = Integer.MAX_VALUE, z1 = Integer.MAX_VALUE;
-        int x2 = Integer.MIN_VALUE, y2 = Integer.MIN_VALUE, z2 = Integer.MIN_VALUE;
-
-        for (int i = 0; i < sections.length; i++) {
-            LevelChunkSection section = sections[i];
-            if (section == null || section.hasOnlyAir()) continue;
-            if (!section.maybeHas(s -> !s.isAir() && weight.applyAsInt(idOf(s)) > 0)) continue;
-
-            int baseY = (bottomSection + i) << 4;
-            for (int x = 0; x < 16; x++) {
-                for (int y = 0; y < 16; y++) {
-                    for (int z = 0; z < 16; z++) {
-                        BlockState state = section.getBlockState(x, y, z);
-                        if (state.isAir()) continue;
-                        String bid = idOf(state);
-                        int w = weight.applyAsInt(bid);
-                        if (w <= 0) continue;
-
-                        total += w;
-                        counts.merge(bid, 1, Integer::sum);
-                        int wx = startX + x, wy = baseY + y, wz = startZ + z;
-                        if (wx < x1) x1 = wx;
-                        if (wx > x2) x2 = wx;
-                        if (wy < y1) y1 = wy;
-                        if (wy > y2) y2 = wy;
-                        if (wz < z1) z1 = wz;
-                        if (wz > z2) z2 = wz;
-                    }
-                }
-            }
-        }
-
-        if (counts.isEmpty()) return;
-        int score = bonus == null ? total : bonus.apply(total, counts);
-        if (score < threshold) return;
-
-        Hit hit = new Hit(cx, cz, score, x1, y1, z1, x2, y2, z2);
-        hits.put(key(cx, cz), hit);
-        if (cfg.chatAlerts && mc.player != null) {
-            mc.player.displayClientMessage(Component.literal(String.format(
-                "[SniP] %s: score %d at %d, %d, %d (chunk %d, %d)",
-                title, score, (int) hit.cx(), (int) hit.cy(), (int) hit.cz(), cx, cz)), false);
-        }
+        if (changed) refresh();
     }
 }

@@ -36,8 +36,23 @@ public class SnipClient implements ClientModInitializer {
                 client.setScreen(new SnipScreen());
             }
             if (client.level == null || client.player == null) return;
+
+            // Finders share one small time budget per tick, nearest chunks first.
+            int enabled = 0;
             for (Finder f : Finders.ALL) {
-                if (f.enabled) f.tick(client, config);
+                if (f.enabled) enabled++;
+            }
+            if (enabled > 0) {
+                long per = Math.max(300_000L, config.budgetMs * 1_000_000L / enabled);
+                for (Finder f : Finders.ALL) {
+                    if (f.enabled) f.tick(client, config, per);
+                }
+            }
+
+            if (config.espEnabled) {
+                if (client.player.tickCount % 20 == 0) Esp.update(client, config);
+            } else {
+                Esp.clear();
             }
         });
 
@@ -60,14 +75,14 @@ public class SnipClient implements ClientModInitializer {
     /** Small HUD line pointing at the closest find. */
     private static void renderHud(GuiGraphics graphics, DeltaTracker tickCounter) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui || mc.screen != null) return;
+        if (!config.hud || mc.player == null || mc.options.hideGui || mc.screen != null) return;
 
         Finder bestFinder = null;
         Finder.Hit best = null;
         double bestDist = Double.MAX_VALUE;
         for (Finder f : Finders.ALL) {
             if (!f.enabled) continue;
-            for (Finder.Hit h : f.hits.values()) {
+            for (Finder.Hit h : f.shown()) {
                 double d = mc.player.distanceToSqr(h.cx(), h.cy(), h.cz());
                 if (d < bestDist) {
                     bestDist = d;
@@ -86,9 +101,9 @@ public class SnipClient implements ClientModInitializer {
     private static int list(FabricClientCommandSource source) {
         int total = 0;
         for (Finder f : Finders.ALL) {
-            if (f.hits.isEmpty()) continue;
+            if (f.shown().isEmpty()) continue;
             source.sendFeedback(Component.literal("[SniP] " + f.title + ":"));
-            for (Finder.Hit h : f.hits.values()) {
+            for (Finder.Hit h : f.shown()) {
                 source.sendFeedback(Component.literal(String.format("  score %d at %d, %d, %d",
                     h.score(), (int) h.cx(), (int) h.cy(), (int) h.cz())));
                 total++;
