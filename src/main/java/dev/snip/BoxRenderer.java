@@ -122,6 +122,17 @@ public final class BoxRenderer {
             }
         }
 
+        // builder ghost: blocks that still need to be built
+        if (cfg.builderGhost && Builder.hasPlan()) {
+            int n = 0;
+            for (Builder.Entry e : Builder.ghost()) {
+                if (n++ >= cfg.maxDraw) break;
+                int rgb = Builder.colorOf(e.block());
+                float r = ((rgb >> 16) & 255) / 255f, g = ((rgb >> 8) & 255) / 255f, b = (rgb & 255) / 255f;
+                box(pose, cam, e.x() + 0.03, e.y() + 0.03, e.z() + 0.03, e.x() + 0.97, e.y() + 0.97, e.z() + 0.97, r, g, b, 0.22f);
+            }
+        }
+
         // tracers to every target that was collected
         if (cfg.tracers && !targets.isEmpty()) {
             tracers(pose, cam, mc, cfg, targets);

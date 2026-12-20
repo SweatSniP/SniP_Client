@@ -50,9 +50,13 @@ public class SnipClient implements ClientModInitializer {
             } else {
                 Esp.clear();
             }
+
+            Combat.tick(client, config);
+            Builder.tick(client, config);
         });
 
         BoxRenderer.register();
+        Crosshair.register();
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
             Identifier.fromNamespaceAndPath("snip", "nearest"), SnipClient::renderHud);
@@ -77,6 +81,10 @@ public class SnipClient implements ClientModInitializer {
         int y = 6;
         if (Freecam.active()) {
             graphics.drawString(mc.font, "Freecam ON", 6, y, 0xFF55FFFF);
+            y += 11;
+        }
+        if (Builder.running()) {
+            graphics.drawString(mc.font, "Builder: " + Builder.status(), 6, y, 0xFF8CFF8C);
             y += 11;
         }
         if (!config.hud) return;

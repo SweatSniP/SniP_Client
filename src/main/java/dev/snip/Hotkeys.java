@@ -30,6 +30,10 @@ public final class Hotkeys {
         l.add(new Action("blockfinder", "Block Finder", KEY_NONE));
         l.add(new Action("esp", "ESP", KEY_NONE));
         l.add(new Action("tracers", "Tracer lines", KEY_NONE));
+        l.add(new Action("crosshair", "Custom crosshair", KEY_NONE));
+        l.add(new Action("autototem", "Auto Totem", KEY_NONE));
+        l.add(new Action("autocrystal", "Auto Crystal", KEY_NONE));
+        l.add(new Action("builder", "Auto Builder", KEY_NONE));
         for (Finder f : Finders.ALL) l.add(new Action("finder:" + f.id, f.title, KEY_NONE));
         return l;
     }
@@ -110,6 +114,22 @@ public final class Hotkeys {
             case "tracers" -> {
                 cfg.tracers = !cfg.tracers;
                 say(mc, "Tracers", cfg.tracers);
+            }
+            case "crosshair" -> {
+                cfg.xhEnabled = !cfg.xhEnabled;
+                say(mc, "Crosshair", cfg.xhEnabled);
+            }
+            case "autototem" -> {
+                cfg.autoTotem = !cfg.autoTotem;
+                say(mc, "Auto Totem", cfg.autoTotem);
+            }
+            case "autocrystal" -> {
+                cfg.autoCrystal = !cfg.autoCrystal;
+                say(mc, "Auto Crystal", cfg.autoCrystal);
+            }
+            case "builder" -> {
+                Builder.setRunning(!Builder.running());
+                say(mc, "Auto Builder", Builder.running());
             }
             default -> {
                 if (id.startsWith("finder:")) {

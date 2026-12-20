@@ -32,12 +32,22 @@ public class SnipConfig {
     public int tracerWidth = 2;    // 1..5
     public int maxDraw = 2500;     // max boxes per source; every drawn box also gets a tracer
 
-    // theme / window
-    public int theme = 0;
+    // window / theme
     public int accentR = 230, accentG = 57, accentB = 70;
+    public boolean rainbowAccent = false;
     public int uiAlpha = 95;       // percent
     public int corner = 2;         // 0..3
-    public int winX = -1, winY = -1, winW = 520, winH = 300;
+    public int logoStyle = 0;      // 0 pixel, 1 neon, 2 rainbow
+    public int logoScale = 3;      // 2..4
+    public int tabLayout = 0;      // 0 = tabs on the left, 1 = tabs on top
+    public int winX = -1, winY = -1, winW = 560, winH = 330;
+
+    // background
+    public int bgType = 0;
+    public int bgR1 = 18, bgG1 = 20, bgB1 = 36;
+    public int bgR2 = 10, bgG2 = 11, bgB2 = 20;
+    public int bgScale = 16;
+    public int bgSpeed = 4;
 
     // esp
     public boolean espEnabled = false;
@@ -53,6 +63,49 @@ public class SnipConfig {
 
     // freecam
     public int freecamSpeed = 12;  // blocks per second
+
+    // crosshair
+    public boolean xhEnabled = false;
+    public int xhShape = 0;
+    public int xhLength = 6;
+    public int xhThick = 2;
+    public int xhGap = 3;
+    public boolean xhDot = false;
+    public int xhDotSize = 2;
+    public int xhR = 255, xhG = 255, xhB = 255;
+    public int xhAlpha = 100;
+    public boolean xhRainbow = false;
+    public int xhRainbowSpeed = 5;
+    public boolean xhOutline = true;
+    public int xhOutlineSize = 1;
+    public boolean xhDynamic = false;
+    public int xhSpread = 6;
+    public boolean xhEntity = true;
+    public int xhEntColor = 0;
+    public int xhOffX = 0, xhOffY = 0;
+    public boolean xhTop = true, xhBottom = true, xhLeft = true, xhRight = true;
+
+    // combat
+    public boolean autoTotem = false;
+    public int totemDelay = 1;      // ticks between swaps
+    public int totemHealth = 0;     // 0 = keep a totem in the offhand all the time, else only at/below this health
+    public boolean autoCrystal = false;
+    public int crystalPlaceDelay = 2;
+    public int crystalBreakDelay = 2;
+    public int crystalRange = 10;   // target search range (blocks)
+    public int crystalMinHealth = 6;
+    public int crystalSelfDist = 3; // never place/break closer than this to yourself
+    public boolean crystalSwitch = true;
+
+    // builder
+    public boolean builderGhost = true;
+    public int builderDelay = 4;    // ticks between placements
+    public int builderReach = 45;   // tenths of a block
+    public int bShape = 0;
+    public int bBlock = 0;
+    public int bSizeX = 9, bSizeY = 5, bSizeZ = 9;
+    public int bOffX = 0, bOffY = 0, bOffZ = 0;
+    public int bRot = 0;
 
     // hotkeys: action id -> GLFW key code (-1 = unbound)
     public Map<String, Integer> binds = new HashMap<>();
@@ -79,7 +132,7 @@ public class SnipConfig {
     }
 
     public int accentRgb() {
-        return 0xFF000000 | (accentR << 16) | (accentG << 8) | accentB;
+        return 0xFF000000 | (Colors.clamp(accentR) << 16) | (Colors.clamp(accentG) << 8) | Colors.clamp(accentB);
     }
 
     public void syncFinders() {
@@ -94,16 +147,14 @@ public class SnipConfig {
         }
     }
 
-    public void resetSettings() {
+    /** Reset the look of the window (theme, accent, background, layout) to the defaults. */
+    public void resetAppearance() {
         SnipConfig d = new SnipConfig();
-        chatAlerts = d.chatAlerts; budgetMs = d.budgetMs;
-        showBoxes = d.showBoxes; boxAlpha = d.boxAlpha; hud = d.hud;
-        tracers = d.tracers; tracerAlpha = d.tracerAlpha; tracerWidth = d.tracerWidth; maxDraw = d.maxDraw;
-        theme = d.theme; accentR = d.accentR; accentG = d.accentG; accentB = d.accentB;
-        uiAlpha = d.uiAlpha; corner = d.corner;
-        espEnabled = d.espEnabled; espTracers = d.espTracers; espRange = d.espRange; espCats = new HashMap<>();
-        blockFinderEnabled = d.blockFinderEnabled; blockTracers = d.blockTracers; blockRange = d.blockRange;
-        freecamSpeed = d.freecamSpeed; binds = new HashMap<>();
+        accentR = d.accentR; accentG = d.accentG; accentB = d.accentB; rainbowAccent = d.rainbowAccent;
+        uiAlpha = d.uiAlpha; corner = d.corner; logoStyle = d.logoStyle; logoScale = d.logoScale;
+        tabLayout = d.tabLayout; winW = d.winW; winH = d.winH;
+        bgType = d.bgType; bgR1 = d.bgR1; bgG1 = d.bgG1; bgB1 = d.bgB1;
+        bgR2 = d.bgR2; bgG2 = d.bgG2; bgB2 = d.bgB2; bgScale = d.bgScale; bgSpeed = d.bgSpeed;
     }
 
     public static String toJson(SnipConfig c) {
