@@ -1,0 +1,127 @@
+package dev.snip;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Customizable hotkeys, polled every frame. Rebind them in the Hotkeys tab. */
+public final class Hotkeys {
+    private Hotkeys() {}
+
+    public record Action(String id, String label, int defaultKey) {}
+
+    public static final int KEY_NONE = -1;
+    private static final int KEY_RIGHT_SHIFT = 344;
+    private static final int KEY_RIGHT_ALT = 346;
+
+    public static final List<Action> ACTIONS = build();
+
+    private static final Map<String, Boolean> PREV = new HashMap<>();
+
+    private static List<Action> build() {
+        List<Action> l = new ArrayList<>();
+        l.add(new Action("gui", "Open SniP window", KEY_RIGHT_SHIFT));
+        l.add(new Action("freecam", "Freecam", KEY_RIGHT_ALT));
+        l.add(new Action("blockfinder", "Block Finder", KEY_NONE));
+        l.add(new Action("esp", "ESP", KEY_NONE));
+        l.add(new Action("tracers", "Tracer lines", KEY_NONE));
+        for (Finder f : Finders.ALL) l.add(new Action("finder:" + f.id, f.title, KEY_NONE));
+        return l;
+    }
+
+    public static int defaultKey(String id) {
+        for (Action a : ACTIONS) {
+            if (a.id().equals(id)) return a.defaultKey();
+        }
+        return KEY_NONE;
+    }
+
+    public static String keyName(int k) {
+        if (k < 0) return "None";
+        switch (k) {
+            case 32: return "Space";
+            case 96: return "`";
+            case 257: return "Enter";
+            case 258: return "Tab";
+            case 259: return "Backspace";
+            case 260: return "Insert";
+            case 261: return "Delete";
+            case 262: return "Right";
+            case 263: return "Left";
+            case 264: return "Down";
+            case 265: return "Up";
+            case 266: return "Page Up";
+            case 267: return "Page Down";
+            case 268: return "Home";
+            case 269: return "End";
+            case 340: return "L-Shift";
+            case 341: return "L-Ctrl";
+            case 342: return "L-Alt";
+            case 344: return "R-Shift";
+            case 345: return "R-Ctrl";
+            case 346: return "R-Alt";
+            default: break;
+        }
+        if (k >= 290 && k <= 314) return "F" + (k - 289);
+        if (k >= 320 && k <= 329) return "Num " + (k - 320);
+        if ((k >= 65 && k <= 90) || (k >= 48 && k <= 57)) return String.valueOf((char) k);
+        return "Key " + k;
+    }
+
+    /** Called every frame. Fires an action on the frame its key goes down (only while no screen is open). */
+    public static void poll(Minecraft mc, SnipConfig cfg) {
+        if (mc.player == null) return;
+        for (Action a : ACTIONS) {
+            int k = cfg.bindOf(a.id());
+            if (k < 0) continue;
+            boolean now = InputConstants.isKeyDown(mc.getWindow(), k);
+            boolean was = PREV.getOrDefault(a.id(), false);
+            PREV.put(a.id(), now);
+            if (now && !was && mc.screen == null) fire(a.id(), mc, cfg);
+        }
+    }
+
+    private static void say(Minecraft mc, String what, boolean on) {
+        if (mc.player != null) {
+            mc.player.displayClientMessage(Component.literal("[SniP] " + what + (on ? " ON" : " OFF")), true);
+        }
+    }
+
+    private static void fire(String id, Minecraft mc, SnipConfig cfg) {
+        switch (id) {
+            case "gui" -> mc.setScreen(new SnipScreen());
+            case "freecam" -> {
+                Freecam.toggle(mc);
+                say(mc, "Freecam", Freecam.active());
+            }
+            case "blockfinder" -> {
+                cfg.blockFinderEnabled = !cfg.blockFinderEnabled;
+                say(mc, "Block Finder", cfg.blockFinderEnabled);
+            }
+            case "esp" -> {
+                cfg.espEnabled = !cfg.espEnabled;
+                say(mc, "ESP", cfg.espEnabled);
+            }
+            case "tracers" -> {
+                cfg.tracers = !cfg.tracers;
+                say(mc, "Tracers", cfg.tracers);
+            }
+            default -> {
+                if (id.startsWith("finder:")) {
+                    String fid = id.substring(7);
+                    for (Finder f : Finders.ALL) {
+                        if (f.id.equals(fid)) {
+                            f.enabled = !f.enabled;
+                            say(mc, f.title, f.enabled);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

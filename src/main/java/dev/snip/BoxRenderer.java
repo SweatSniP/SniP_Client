@@ -17,7 +17,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -27,19 +26,17 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 
 /**
- * Draws translucent boxes (finder areas, ESP blocks) and see-through tracer lines, all through walls.
- * Based on the Fabric docs "Rendering in the World" example for 1.21.11.
+ * Draws translucent boxes (finder areas, ESP blocks, searched blocks) and see-through tracer lines,
+ * all through walls. Every box that is drawn also gets a tracer. Based on the Fabric docs
+ * "Rendering in the World" example for 1.21.11.
  */
 public final class BoxRenderer {
     private BoxRenderer() {}
-
-    private static final int MAX_BOXES = 1400;
 
     private static final RenderPipeline PIPELINE = RenderPipelines.register(
         RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
@@ -47,13 +44,15 @@ public final class BoxRenderer {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .build());
 
-    private static final ByteBufferBuilder ALLOCATOR = new ByteBufferBuilder(RenderType.SMALL_BUFFER_SIZE);
+    private static final ByteBufferBuilder ALLOCATOR = new ByteBufferBuilder(1 << 20);
     private static BufferBuilder buffer;
 
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1f, 1f, 1f, 1f);
     private static final Vector3f MODEL_OFFSET = new Vector3f();
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
     private static MappableRingBuffer vertexBuffer;
+
+    private record Target(double x, double y, double z, float r, float g, float b) {}
 
     public static void register() {
         WorldRenderEvents.BEFORE_TRANSLUCENT.register(BoxRenderer::onRender);
@@ -66,46 +65,66 @@ public final class BoxRenderer {
         return buffer;
     }
 
-    private record Target(Finder f, Finder.Hit h, double d) {}
-
     private static void onRender(WorldRenderContext context) {
         SnipConfig cfg = SnipClient.config;
         Minecraft mc = Minecraft.getInstance();
-        if (cfg == null || mc.player == null) return;
+        if (cfg == null || mc.player == null || mc.level == null) return;
+
+        // Per-frame work: hotkeys and the freecam camera.
+        Hotkeys.poll(mc, cfg);
+        Freecam.frame(mc, cfg);
 
         PoseStack matrices = context.matrices();
         Vec3 cam = context.worldState().cameraRenderState.pos;
         // Vertices are written relative to the camera (better float precision far from spawn).
         Matrix4fc pose = matrices.last().pose();
 
-        int boxes = 0;
         float boxA = cfg.boxAlpha / 100f;
+        List<Target> targets = new ArrayList<>();
 
-        if (cfg.showBoxes) {
-            for (Finder f : Finders.ALL) {
-                if (!f.enabled) continue;
-                for (Finder.Hit h : f.shown()) {
-                    if (boxes >= MAX_BOXES) break;
-                    box(pose, cam, h.x1(), h.y1(), h.z1(), h.x2() + 1, h.y2() + 1, h.z2() + 1,
-                        f.r / 255f, f.g / 255f, f.b / 255f, boxA);
-                    boxes++;
+        // finder areas
+        for (Finder f : Finders.ALL) {
+            if (!f.enabled) continue;
+            float r = f.r / 255f, g = f.g / 255f, b = f.b / 255f;
+            int n = 0;
+            for (Finder.Hit h : f.shown()) {
+                if (n++ >= cfg.maxDraw) break;
+                if (cfg.showBoxes) {
+                    box(pose, cam, h.x1(), h.y1(), h.z1(), h.x2() + 1, h.y2() + 1, h.z2() + 1, r, g, b, boxA);
                 }
+                if (f.tracer) targets.add(new Target(h.cx(), h.cy(), h.cz(), r, g, b));
             }
         }
 
+        // ESP block outlines
         if (cfg.espEnabled) {
             float espA = Math.max(boxA, 0.35f);
+            int n = 0;
             for (Esp.Entry e : Esp.entries()) {
-                if (boxes >= MAX_BOXES) break;
+                if (n++ >= cfg.maxDraw) break;
+                float r = e.r() / 255f, g = e.g() / 255f, b = e.b() / 255f;
                 box(pose, cam, e.x() - 0.002, e.y() - 0.002, e.z() - 0.002,
-                    e.x() + 1.002, e.y() + 1.002, e.z() + 1.002,
-                    e.r() / 255f, e.g() / 255f, e.b() / 255f, espA);
-                boxes++;
+                    e.x() + 1.002, e.y() + 1.002, e.z() + 1.002, r, g, b, espA);
+                if (cfg.espTracers) targets.add(new Target(e.x() + 0.5, e.y() + 0.5, e.z() + 0.5, r, g, b));
             }
         }
 
-        if (cfg.tracers) {
-            tracers(pose, cam, mc, cfg);
+        // searched blocks (any block in the game)
+        if (cfg.blockFinderEnabled) {
+            float blockA = Math.max(boxA, 0.35f);
+            int n = 0;
+            for (BlockSearch.Pos p : BlockSearch.visible()) {
+                if (n++ >= cfg.maxDraw) break;
+                float r = ((p.rgb() >> 16) & 255) / 255f, g = ((p.rgb() >> 8) & 255) / 255f, b = (p.rgb() & 255) / 255f;
+                box(pose, cam, p.x() - 0.002, p.y() - 0.002, p.z() - 0.002,
+                    p.x() + 1.002, p.y() + 1.002, p.z() + 1.002, r, g, b, blockA);
+                if (cfg.blockTracers) targets.add(new Target(p.x() + 0.5, p.y() + 0.5, p.z() + 0.5, r, g, b));
+            }
+        }
+
+        // tracers to every target that was collected
+        if (cfg.tracers && !targets.isEmpty()) {
+            tracers(pose, cam, mc, cfg, targets);
         }
 
         if (buffer != null) {
@@ -124,48 +143,34 @@ public final class BoxRenderer {
         double minX = x1 - cam.x, minY = y1 - cam.y, minZ = z1 - cam.z;
         double maxX = x2 - cam.x, maxY = y2 - cam.y, maxZ = z2 - cam.z;
 
-        // front (+z)
         vert(pose, minX, minY, maxZ, r, g, b, a); vert(pose, maxX, minY, maxZ, r, g, b, a);
         vert(pose, maxX, maxY, maxZ, r, g, b, a); vert(pose, minX, maxY, maxZ, r, g, b, a);
-        // back (-z)
+
         vert(pose, maxX, minY, minZ, r, g, b, a); vert(pose, minX, minY, minZ, r, g, b, a);
         vert(pose, minX, maxY, minZ, r, g, b, a); vert(pose, maxX, maxY, minZ, r, g, b, a);
-        // left (-x)
+
         vert(pose, minX, minY, minZ, r, g, b, a); vert(pose, minX, minY, maxZ, r, g, b, a);
         vert(pose, minX, maxY, maxZ, r, g, b, a); vert(pose, minX, maxY, minZ, r, g, b, a);
-        // right (+x)
+
         vert(pose, maxX, minY, maxZ, r, g, b, a); vert(pose, maxX, minY, minZ, r, g, b, a);
         vert(pose, maxX, maxY, minZ, r, g, b, a); vert(pose, maxX, maxY, maxZ, r, g, b, a);
-        // top
+
         vert(pose, minX, maxY, maxZ, r, g, b, a); vert(pose, maxX, maxY, maxZ, r, g, b, a);
         vert(pose, maxX, maxY, minZ, r, g, b, a); vert(pose, minX, maxY, minZ, r, g, b, a);
-        // bottom
+
         vert(pose, minX, minY, minZ, r, g, b, a); vert(pose, maxX, minY, minZ, r, g, b, a);
         vert(pose, maxX, minY, maxZ, r, g, b, a); vert(pose, minX, minY, maxZ, r, g, b, a);
     }
 
-    /** Half-transparent ribbon from just in front of the crosshair to the nearest finds. */
-    private static void tracers(Matrix4fc pose, Vec3 cam, Minecraft mc, SnipConfig cfg) {
-        List<Target> targets = new ArrayList<>();
-        for (Finder f : Finders.ALL) {
-            if (!f.enabled || !f.tracer) continue;
-            for (Finder.Hit h : f.shown()) {
-                double dx = h.cx() - cam.x, dy = h.cy() - cam.y, dz = h.cz() - cam.z;
-                targets.add(new Target(f, h, dx * dx + dy * dy + dz * dz));
-            }
-        }
-        if (targets.isEmpty()) return;
-        targets.sort(Comparator.comparingDouble(Target::d));
-
+    /** Half-transparent ribbons from just in front of the crosshair to every target. */
+    private static void tracers(Matrix4fc pose, Vec3 cam, Minecraft mc, SnipConfig cfg, List<Target> targets) {
         Vec3 look = mc.player.getLookAngle();
         double sx = look.x * 1.6, sy = look.y * 1.6 - 0.25, sz = look.z * 1.6;
         float alpha = cfg.tracerAlpha / 100f;
         double w0 = 0.006 * cfg.tracerWidth;
 
-        int n = Math.min(cfg.tracerCount, targets.size());
-        for (int i = 0; i < n; i++) {
-            Target t = targets.get(i);
-            double ex = t.h().cx() - cam.x, ey = t.h().cy() - cam.y, ez = t.h().cz() - cam.z;
+        for (Target t : targets) {
+            double ex = t.x() - cam.x, ey = t.y() - cam.y, ez = t.z() - cam.z;
             double dx = ex - sx, dy = ey - sy, dz = ez - sz;
 
             // Perpendicular to both the line and the view direction, so the ribbon always faces you.
@@ -178,13 +183,13 @@ public final class BoxRenderer {
 
             double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
             double w1 = w0 * Math.min(40.0, Math.max(1.0, len / 6.0));
-            float r = t.f().r / 255f, g = t.f().g / 255f, b = t.f().b / 255f;
 
             double ax = sx + px * w0, ay = sy + py * w0, az = sz + pz * w0;
             double bx = sx - px * w0, by = sy - py * w0, bz = sz - pz * w0;
             double cx = ex - px * w1, cy = ey - py * w1, cz = ez - pz * w1;
             double ddx = ex + px * w1, ddy = ey + py * w1, ddz = ez + pz * w1;
 
+            float r = t.r(), g = t.g(), b = t.b();
             // both windings so it never gets culled
             vert(pose, ax, ay, az, r, g, b, alpha); vert(pose, bx, by, bz, r, g, b, alpha);
             vert(pose, cx, cy, cz, r, g, b, alpha); vert(pose, ddx, ddy, ddz, r, g, b, alpha);

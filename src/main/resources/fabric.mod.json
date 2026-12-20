@@ -3,7 +3,7 @@
   "id": "snip",
   "version": "${version}",
   "name": "SniP Client",
-  "description": "Base finders and a sus chunk detector with a built-in GUI. Press Right Shift.",
+  "description": "Finders, block finder, ESP, tracers and freecam with a draggable window GUI.",
   "authors": ["SniP"],
   "environment": "client",
   "entrypoints": {

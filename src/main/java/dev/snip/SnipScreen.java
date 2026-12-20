@@ -1,331 +1,812 @@
 package dev.snip;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BooleanSupplier;
-import java.util.function.IntConsumer;
-import java.util.function.IntFunction;
-import java.util.function.IntSupplier;
+import java.util.Locale;
 
 /**
- * One tabbed window. Everything is drawn by hand; the clickable areas are invisible vanilla buttons
- * (alpha 0) sitting on top of the drawn controls, so no mouse-event APIs are needed.
+ * SniP's window GUI. It is drawn in immediate mode: every frame each control draws itself and reports
+ * whether it was clicked. Mouse state is read from the game's mouse handler, so windows can be dragged
+ * and no Screen mouse-event overrides are needed. Only the two text boxes are vanilla widgets.
  */
 public class SnipScreen extends Screen {
-    private static final String[] TABS = {"Finders", "ESP", "Tracers", "Visuals", "Settings", "About"};
-    private static final int[] ACCENTS = {0xFFE63946, 0xFFFF8C1A, 0xFF2EC4B6, 0xFF8E5CF7, 0xFF3DDC84, 0xFF4EA8FF};
-    private static final String[] ACCENT_NAMES = {"Red", "Orange", "Teal", "Purple", "Green", "Blue"};
+    private static final String[] TABS = {"Finders", "Blocks", "ESP", "Camera", "Visuals", "Hotkeys", "Theme", "Config"};
+    private static final int T_FINDERS = 0, T_BLOCKS = 1, T_ESP = 2, T_CAMERA = 3, T_VISUALS = 4,
+        T_HOTKEYS = 5, T_THEME = 6, T_CONFIG = 7;
 
-    private static final int ROWH = 20;
+    private static final int[][] THEMES = {
+        {0x121424, 0x0A0B14}, {0x181818, 0x090909}, {0x0F1B2B, 0x081019}, {0x1A1230, 0x0D0818}
+    };
+    private static final String[] THEME_NAMES = {"Midnight", "Obsidian", "Ocean", "Violet"};
+    private static final int[][] PRESET_ACCENTS = {
+        {230, 57, 70}, {255, 140, 26}, {46, 196, 182}, {142, 92, 247}, {61, 220, 132}, {78, 168, 255}
+    };
+
     private static final int WHITE = 0xFFFFFFFF;
-    private static final int DIM = 0xFF8A8FA3;
+    private static final int LIGHT = 0xFFB8BCCB;
+    private static final int DIM = 0xFF868BA0;
 
-    private static int tab = 0;
+    private static final class Win {
+        int x, y, w, h;
+        boolean open;
+        final String title;
+        Win(String title) { this.title = title; }
+    }
 
-    private int winX, winY, winW, winH, cx0, cw, top;
-    private final List<Object> rows = new ArrayList<>();
-    private String hoverTip = "";
+    private static final Win MAIN = new Win("SniP Client");
+    private static final Win SET = new Win("Settings");
+    private static final List<Win> ORDER = new ArrayList<>(List.of(MAIN, SET)); // last = on top
 
-    record Toggle(String label, String tip, BooleanSupplier get, Runnable press, int x, int w, int row) {}
-    record Step(String label, String tip, IntSupplier get, IntConsumer set, int min, int max, int step,
-                IntFunction<String> fmt, int row) {}
-    record FinderRow(Finder f, int row) {}
-    record Action(String label, String tip, Runnable run, int row) {}
+    private static boolean placed;
+    private static int tab = T_FINDERS;
+    private static Finder settingsFinder;
+    private static String listening;
+    private static String searchText = "";
+    private static String cfgNameText = "";
+    private static int blockPage;
+    private static boolean selectedOnly;
+    private static int cfgPage;
+    private static List<String> cfgList = List.of();
+
+    private record BlockEntry(Block block, String key, String lower, ItemStack stack) {}
+    private static List<BlockEntry> allBlocks;
+    private static List<BlockEntry> filtered = List.of();
+    private static String filterKey = "";
+
+    // per-frame state
+    private GuiGraphics g;
+    private int mx, my;
+    private boolean lClick, rClick, prevL, prevR;
+    private Win clickWin, hoverWin, cur, dragWin;
+    private int dragDX, dragDY;
+    private String tipText = "";
+    private EditBox search, cfgName;
 
     public SnipScreen() {
         super(Component.literal("SniP Client"));
     }
 
-    private int rowY(int row) {
-        return top + row * ROWH;
-    }
-
-    // ---------- layout / widgets ----------
+    // ---------- setup ----------
 
     @Override
     protected void init() {
-        winW = Math.min(440, width - 8);
-        winH = Math.min(250, height - 8);
-        winX = (width - winW) / 2;
-        winY = (height - winH) / 2;
-        cx0 = winX + 110;
-        cw = winW - 110 - 12;
-        top = winY + 46;
-
-        buildRows();
-
-        for (int i = 0; i < TABS.length; i++) {
-            final int idx = i;
-            hit(winX + 8, winY + 44 + i * 22, 92, 20, () -> {
-                tab = idx;
-                rebuildWidgets();
-            });
-        }
-        hit(winX + winW - 22, winY + 6, 16, 16, this::onClose);
-
-        int rx = cx0 + cw;
-        for (Object o : rows) {
-            if (o instanceof Toggle t) {
-                hit(cx0 + t.x(), rowY(t.row()), t.w(), ROWH - 2, t.press());
-            } else if (o instanceof Action a) {
-                hit(cx0, rowY(a.row()), cw, ROWH - 2, a.run());
-            } else if (o instanceof Step s) {
-                int y = rowY(s.row());
-                hit(rx - 104, y, 18, ROWH - 2, () -> bump(s, -1));
-                hit(rx - 26, y, 18, ROWH - 2, () -> bump(s, 1));
-            } else if (o instanceof FinderRow fr) {
-                int y = rowY(fr.row());
-                Finder f = fr.f();
-                hit(cx0, y, 142, ROWH - 2, () -> f.enabled = !f.enabled);
-                hit(cx0 + 146, y, 18, ROWH - 2, () -> f.tracer = !f.tracer);
-                hit(cx0 + 170, y, 16, ROWH - 2, () -> bumpThreshold(f, -1));
-                hit(cx0 + 222, y, 16, ROWH - 2, () -> bumpThreshold(f, 1));
-            }
-        }
-    }
-
-    private void hit(int x, int y, int w, int h, Runnable action) {
-        Button b = Button.builder(Component.empty(), btn -> action.run()).bounds(x, y, w, h).build();
-        b.setAlpha(0f);
-        addRenderableWidget(b);
-    }
-
-    private static void bump(Step s, int dir) {
-        int v = s.get().getAsInt() + dir * s.step();
-        v = Math.max(s.min(), Math.min(s.max(), v));
-        s.set().accept(v);
-    }
-
-    private static void bumpThreshold(Finder f, int dir) {
-        int size = (dir > 0 ? f.threshold >= 20 : f.threshold > 20) ? 5 : 1;
-        f.threshold = Math.max(1, Math.min(500, f.threshold + dir * size));
-        f.refresh();
-    }
-
-    private void buildRows() {
-        rows.clear();
         SnipConfig c = SnipClient.config;
-
-        switch (tab) {
-            case 0 -> {
-                int r = 0;
-                for (Finder f : Finders.ALL) rows.add(new FinderRow(f, r++));
-            }
-            case 1 -> {
-                rows.add(new Toggle("ESP (block outlines)", "Outlines storage, spawners, beds and more, exactly, through walls.",
-                    () -> c.espEnabled, () -> c.espEnabled = !c.espEnabled, 0, cw, 0));
-                rows.add(new Step("ESP range (blocks)", "How far away blocks are outlined.",
-                    () -> c.espRange, v -> c.espRange = v, 32, 256, 16, v -> String.valueOf(v), 1));
-                Esp.Cat[] cats = Esp.Cat.values();
-                for (int i = 0; i < cats.length; i++) {
-                    Esp.Cat cat = cats[i];
-                    int col = i % 2;
-                    rows.add(new Toggle(cat.label, "Show " + cat.label.toLowerCase() + " in ESP.",
-                        () -> c.espOn(cat), () -> c.toggleEsp(cat), col * (cw / 2), cw / 2 - 2, 2 + i / 2));
-                }
-            }
-            case 2 -> {
-                rows.add(new Toggle("Tracer lines", "Half-transparent lines from you to the nearest finds.",
-                    () -> c.tracers, () -> c.tracers = !c.tracers, 0, cw, 0));
-                rows.add(new Step("Max lines", "How many of the nearest finds get a line.",
-                    () -> c.tracerCount, v -> c.tracerCount = v, 1, 10, 1, v -> String.valueOf(v), 1));
-                rows.add(new Step("Opacity", "How see-through the lines are.",
-                    () -> c.tracerAlpha, v -> c.tracerAlpha = v, 10, 100, 10, v -> v + "%", 2));
-                rows.add(new Step("Width", "Line thickness.",
-                    () -> c.tracerWidth, v -> c.tracerWidth = v, 1, 5, 1, v -> String.valueOf(v), 3));
-            }
-            case 3 -> {
-                rows.add(new Toggle("Finder boxes", "Draw colored boxes around flagged chunks.",
-                    () -> c.showBoxes, () -> c.showBoxes = !c.showBoxes, 0, cw, 0));
-                rows.add(new Step("Box opacity", "How strong the box fill is.",
-                    () -> c.boxAlpha, v -> c.boxAlpha = v, 5, 80, 5, v -> v + "%", 1));
-                rows.add(new Toggle("HUD nearest-find line", "Show the closest find at the top-left of your screen.",
-                    () -> c.hud, () -> c.hud = !c.hud, 0, cw, 2));
-                rows.add(new Step("Accent color", "Color of this window.",
-                    () -> c.accent, v -> c.accent = v, 0, ACCENTS.length - 1, 1, v -> ACCENT_NAMES[v], 3));
-            }
-            case 4 -> {
-                rows.add(new Toggle("Chat alerts", "Send coordinates to chat when something is found.",
-                    () -> c.chatAlerts, () -> c.chatAlerts = !c.chatAlerts, 0, cw, 0));
-                rows.add(new Step("Scan range (chunks)", "Capped by your render distance.",
-                    () -> c.range, v -> c.range = v, 4, 32, 2, v -> String.valueOf(v), 1));
-                rows.add(new Step("Scan speed (ms/tick)", "Higher scans faster but costs FPS. Shared by all finders.",
-                    () -> c.budgetMs, v -> c.budgetMs = v, 1, 8, 1, v -> v + " ms", 2));
-                rows.add(new Action("Clear all finds", "Forget everything found so far and rescan.",
-                    () -> {
-                        Finders.ALL.forEach(Finder::clear);
-                        Esp.clear();
-                    }, 4));
-                rows.add(new Action("Reset all settings", "Back to defaults, all finders off.",
-                    () -> {
-                        c.reset();
-                        Finders.resetAll();
-                        rebuildWidgets();
-                    }, 5));
-            }
-            default -> {}
+        MAIN.w = Math.max(460, Math.min(c.winW, width - 8));
+        MAIN.h = Math.max(240, Math.min(c.winH, height - 8));
+        SET.w = 236;
+        SET.h = 196;
+        if (!placed) {
+            MAIN.x = c.winX >= 0 ? c.winX : (width - MAIN.w) / 2;
+            MAIN.y = c.winY >= 0 ? c.winY : (height - MAIN.h) / 2;
+            SET.x = Math.min(MAIN.x + MAIN.w + 6, width - SET.w - 4);
+            SET.y = MAIN.y;
+            placed = true;
         }
+        clampWin(MAIN);
+        clampWin(SET);
+        MAIN.open = true;
+
+        search = new EditBox(font, 0, 0, 170, 16, Component.literal("Search"));
+        search.setHint(Component.literal("Search blocks..."));
+        search.setMaxLength(40);
+        search.setValue(searchText);
+        search.setResponder(s -> {
+            searchText = s;
+            blockPage = 0;
+        });
+        addWidget(search);
+
+        cfgName = new EditBox(font, 0, 0, 200, 16, Component.literal("Config name"));
+        cfgName.setHint(Component.literal("Config name..."));
+        cfgName.setMaxLength(24);
+        cfgName.setValue(cfgNameText);
+        cfgName.setResponder(s -> cfgNameText = s);
+        addWidget(cfgName);
+
+        Minecraft mc = Minecraft.getInstance();
+        prevL = mc.mouseHandler.isLeftPressed();
+        prevR = mc.mouseHandler.isRightPressed();
+        cfgList = ConfigStore.list();
     }
 
-    // ---------- drawing ----------
+    private void clampWin(Win w) {
+        w.x = Math.max(0, Math.min(w.x, width - w.w));
+        w.y = Math.max(0, Math.min(w.y, height - w.h));
+    }
+
+    private static void front(Win w) {
+        ORDER.remove(w);
+        ORDER.add(w);
+    }
+
+    private Win topAt(int px, int py) {
+        for (int i = ORDER.size() - 1; i >= 0; i--) {
+            Win w = ORDER.get(i);
+            if (w.open && in(px, py, w.x, w.y, w.w, w.h)) return w;
+        }
+        return null;
+    }
+
+    private static void openSettings(Finder f) {
+        settingsFinder = f;
+        SET.open = true;
+        front(SET);
+    }
+
+    // ---------- helpers ----------
 
     private static int a(int color, int alpha) {
         return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
-    private static boolean in(int mx, int my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+    private static int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
     }
 
-    private static void round(GuiGraphics g, int x, int y, int w, int h, int color) {
-        g.fill(x + 1, y, x + w - 1, y + h, color);
-        g.fill(x, y + 1, x + w, y + h - 1, color);
+    private static boolean in(int px, int py, int x, int y, int w, int h) {
+        return px >= x && px < x + w && py >= y && py < y + h;
     }
 
-    private static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {
+    private boolean hov(int x, int y, int w, int h) {
+        return cur != null && cur == hoverWin && in(mx, my, x, y, w, h);
+    }
+
+    private boolean clk(int x, int y, int w, int h) {
+        return lClick && cur != null && cur == clickWin && in(mx, my, x, y, w, h);
+    }
+
+    private boolean rclk(int x, int y, int w, int h) {
+        return rClick && cur != null && cur == clickWin && in(mx, my, x, y, w, h);
+    }
+
+    private void setTip(String t) {
+        tipText = t;
+    }
+
+    private void text(String s, int x, int y, int color) {
+        g.drawString(font, s, x, y, color);
+    }
+
+    private void ctext(String s, int cx, int y, int color) {
+        g.drawCenteredString(font, Component.literal(s), cx, y, color);
+    }
+
+    private String fit(String s, int maxW) {
+        if (font.width(s) <= maxW) return s;
+        String t = s;
+        while (t.length() > 1 && font.width(t + "..") > maxW) t = t.substring(0, t.length() - 1);
+        return t + "..";
+    }
+
+    private int corner() {
+        return clamp(SnipClient.config.corner, 0, 3);
+    }
+
+    /** Filled rectangle with stepped (rounded) corners. */
+    private void rrect(int x, int y, int w, int h, int color) {
+        int r = Math.min(corner(), Math.min(w, h) / 2);
+        if (r <= 0) {
+            g.fill(x, y, x + w, y + h, color);
+            return;
+        }
+        for (int i = 0; i < r; i++) {
+            int inset = r - i;
+            g.fill(x + inset, y + i, x + w - inset, y + i + 1, color);
+            g.fill(x + inset, y + h - 1 - i, x + w - inset, y + h - i, color);
+        }
+        g.fill(x, y + r, x + w, y + h - r, color);
+    }
+
+    private void outline(int x, int y, int w, int h, int color) {
         g.fill(x, y, x + w, y + 1, color);
         g.fill(x, y + h - 1, x + w, y + h, color);
         g.fill(x, y, x + 1, y + h, color);
         g.fill(x + w - 1, y, x + w, y + h, color);
     }
 
-    private static void switchAt(GuiGraphics g, int x, int y, boolean on, int accent) {
-        round(g, x, y, 24, 12, on ? accent : 0xFF3A3D4A);
-        round(g, on ? x + 13 : x + 1, y + 1, 10, 10, WHITE);
+    private void sw(int x, int y, boolean on) {
+        int acc = SnipClient.config.accentRgb();
+        rrect(x, y, 24, 12, on ? acc : 0xFF3A3D4A);
+        rrect(on ? x + 13 : x + 1, y + 1, 10, 10, WHITE);
     }
+
+    private boolean toggleRow(String label, boolean on, int x, int y, int w, int h, String tip) {
+        boolean over = hov(x, y, w, h);
+        rrect(x, y, w, h, over ? 0x30FFFFFF : 0x1CFFFFFF);
+        sw(x + 6, y + (h - 12) / 2, on);
+        text(fit(label, w - 42), x + 36, y + (h - 8) / 2, on ? WHITE : LIGHT);
+        if (over && tip != null) setTip(tip);
+        return clk(x, y, w, h);
+    }
+
+    /** Returns -1, 0 or +1 depending on which arrow was clicked. */
+    private int stepper(String label, String value, int x, int y, int w, int h, String tip) {
+        int acc = SnipClient.config.accentRgb();
+        boolean over = hov(x, y, w, h);
+        rrect(x, y, w, h, over ? 0x30FFFFFF : 0x1CFFFFFF);
+        int ty = y + (h - 8) / 2;
+        text(fit(label, w - 128), x + 8, ty, WHITE);
+        int lx = x + w - 100, rx = x + w - 24;
+        boolean hl = hov(lx, y + 2, 18, h - 4), hr = hov(rx, y + 2, 18, h - 4);
+        rrect(lx, y + 2, 18, h - 4, hl ? a(acc, 0x99) : 0x26FFFFFF);
+        rrect(rx, y + 2, 18, h - 4, hr ? a(acc, 0x99) : 0x26FFFFFF);
+        ctext("<", lx + 9, ty, WHITE);
+        ctext(">", rx + 9, ty, WHITE);
+        ctext(value, (lx + 18 + rx) / 2, ty, WHITE);
+        if (over && tip != null) setTip(tip);
+        if (clk(lx, y + 2, 18, h - 4)) return -1;
+        if (clk(rx, y + 2, 18, h - 4)) return 1;
+        return 0;
+    }
+
+    private boolean button(String label, int x, int y, int w, int h, boolean highlight, String tip) {
+        int acc = SnipClient.config.accentRgb();
+        boolean over = hov(x, y, w, h);
+        rrect(x, y, w, h, highlight ? a(acc, over ? 0xCC : 0x99) : (over ? 0x40FFFFFF : 0x26FFFFFF));
+        ctext(fit(label, w - 6), x + w / 2, y + (h - 8) / 2, WHITE);
+        if (over && tip != null) setTip(tip);
+        return clk(x, y, w, h);
+    }
+
+    private void keyButton(String actionId, int x, int y, int w, int h) {
+        SnipConfig c = SnipClient.config;
+        boolean wait = actionId.equals(listening);
+        String label = wait ? "Press a key..." : Hotkeys.keyName(c.bindOf(actionId));
+        if (button(label, x, y, w, h, wait, "Click, then press a key. Backspace clears it, Esc cancels.")) {
+            listening = wait ? null : actionId;
+        }
+    }
+
+    // ---------- frame ----------
 
     @Override
-    public void render(GuiGraphics g, int mx, int my, float delta) {
-        super.render(g, mx, my, delta);
+    public void render(GuiGraphics gg, int mouseX, int mouseY, float delta) {
+        super.render(gg, mouseX, mouseY, delta);
+        this.g = gg;
+        this.mx = mouseX;
+        this.my = mouseY;
+        Minecraft mc = Minecraft.getInstance();
+
+        boolean l = mc.mouseHandler.isLeftPressed();
+        boolean r = mc.mouseHandler.isRightPressed();
+        lClick = l && !prevL;
+        rClick = r && !prevR;
+        prevL = l;
+        prevR = r;
+
+        hoverWin = topAt(mx, my);
+        clickWin = (lClick || rClick) ? hoverWin : null;
+        if (clickWin != null) {
+            front(clickWin);
+            if (lClick && in(mx, my, clickWin.x, clickWin.y, clickWin.w - 24, 22)) {
+                dragWin = clickWin;
+                dragDX = mx - clickWin.x;
+                dragDY = my - clickWin.y;
+            }
+        }
+        if (!l) dragWin = null;
+        if (dragWin != null) {
+            dragWin.x = mx - dragDX;
+            dragWin.y = my - dragDY;
+            clampWin(dragWin);
+        }
+
+        if (listening != null) pollBind(mc);
+
+        search.visible = false;
+        search.active = false;
+        cfgName.visible = false;
+        cfgName.active = false;
+
+        for (Win w : new ArrayList<>(ORDER)) {
+            if (!w.open) continue;
+            if (w == MAIN) drawMain(delta);
+            else drawSettings();
+        }
+    }
+
+    private void pollBind(Minecraft mc) {
+        for (int k = 32; k <= 348; k++) {
+            if (!InputConstants.isKeyDown(mc.getWindow(), k)) continue;
+            if (k == 256) {
+                listening = null;
+            } else if (k == 259 || k == 261) {
+                SnipClient.config.binds.put(listening, -1);
+                listening = null;
+            } else {
+                SnipClient.config.binds.put(listening, k);
+                listening = null;
+            }
+            return;
+        }
+    }
+
+    private void windowFrame(Win w, String title) {
         SnipConfig c = SnipClient.config;
-        int accent = ACCENTS[Math.floorMod(c.accent, ACCENTS.length)];
-        hoverTip = "";
+        int acc = c.accentRgb();
+        int[] th = THEMES[Math.floorMod(c.theme, THEMES.length)];
+        int bgA = c.uiAlpha * 255 / 100;
+        g.fill(w.x - 1, w.y - 1, w.x + w.w + 1, w.y + w.h + 1, 0x88000000);
+        g.fillGradient(w.x, w.y, w.x + w.w, w.y + w.h, a(th[0], bgA), a(th[1], bgA));
+        g.fillGradient(w.x, w.y, w.x + w.w, w.y + 22, a(acc, 0x99), a(acc, 0x18));
+        outline(w.x, w.y, w.w, w.h, a(acc, 0xAA));
+        text("\u00a7l" + title, w.x + 10, w.y + 7, WHITE);
 
-        // window
-        g.fill(winX - 1, winY - 1, winX + winW + 1, winY + winH + 1, 0x77000000);
-        g.fillGradient(winX, winY, winX + winW, winY + winH, 0xF4141626, 0xF40A0B12);
-        g.fillGradient(winX, winY, winX + winW, winY + 34, a(accent, 0x66), 0x00000000);
-        outline(g, winX, winY, winW, winH, a(accent, 0xAA));
-        g.fill(winX, winY + 34, winX + 104, winY + winH, 0x33000000);
-        g.fill(winX + 104, winY + 34, winX + 105, winY + winH, a(accent, 0x44));
+        boolean ch = hov(w.x + w.w - 20, w.y + 4, 14, 14);
+        text("x", w.x + w.w - 16, w.y + 7, ch ? 0xFFFF5555 : DIM);
+        if (clk(w.x + w.w - 20, w.y + 4, 14, 14)) {
+            if (w == MAIN) onClose();
+            else w.open = false;
+        }
+    }
 
-        // header
-        g.drawString(font, "\u00a7lSniP Client", winX + 12, winY + 12, accent);
-        g.drawString(font, "1.21.11", winX + 12 + font.width("SniP Client") + 12, winY + 12, DIM);
-        boolean closeHover = in(mx, my, winX + winW - 22, winY + 6, 16, 16);
-        g.drawCenteredString(font, Component.literal("x"), winX + winW - 14, winY + 11, closeHover ? 0xFFFF5555 : DIM);
+    private void footer(Win w, String fallback) {
+        text(fit(tipText.isEmpty() ? fallback : tipText, w.w - 20), w.x + 10, w.y + w.h - 13, DIM);
+    }
 
-        // sidebar
+    // ---------- main window ----------
+
+    private void drawMain(float delta) {
+        SnipConfig c = SnipClient.config;
+        cur = MAIN;
+        tipText = "";
+        int acc = c.accentRgb();
+        int x = MAIN.x, y = MAIN.y, w = MAIN.w, h = MAIN.h;
+
+        windowFrame(MAIN, "SniP Client");
+        text("v2.0  |  1.21.11", x + 10 + font.width("SniP Client") + 14, y + 7, DIM);
+
+        int tabY = y + 26;
+        int tabW = (w - 16) / TABS.length;
         for (int i = 0; i < TABS.length; i++) {
-            int y = winY + 44 + i * 22;
+            int tx = x + 8 + i * tabW;
             boolean sel = i == tab;
-            if (sel) {
-                round(g, winX + 8, y, 92, 20, a(accent, 0x44));
-                g.fill(winX + 8, y + 3, winX + 11, y + 17, accent);
-            } else if (in(mx, my, winX + 8, y, 92, 20)) {
-                round(g, winX + 8, y, 92, 20, 0x18FFFFFF);
-            }
-            g.drawString(font, TABS[i], winX + 18, y + 6, sel ? WHITE : 0xFFB0B4C4);
-        }
-
-        if (tab == 0) {
-            g.drawString(font, "Finder", cx0 + 36, winY + 36, DIM);
-            g.drawString(font, "Line", cx0 + 146, winY + 36, DIM);
-            g.drawString(font, "Threshold", cx0 + 170, winY + 36, DIM);
-            g.drawString(font, "Found", cx0 + 244, winY + 36, DIM);
-        }
-
-        int rx = cx0 + cw;
-        for (Object o : rows) {
-            if (o instanceof Toggle t) {
-                int x = cx0 + t.x(), y = rowY(t.row());
-                boolean hov = in(mx, my, x, y, t.w(), ROWH - 2);
-                round(g, x, y, t.w(), ROWH - 2, hov ? 0x2AFFFFFF : 0x16FFFFFF);
-                boolean on = t.get().getAsBoolean();
-                switchAt(g, x + 6, y + 3, on, accent);
-                g.drawString(font, t.label(), x + 36, y + 5, on ? WHITE : 0xFFB0B4C4);
-                if (hov) hoverTip = t.tip();
-            } else if (o instanceof Action ac) {
-                int y = rowY(ac.row());
-                boolean hov = in(mx, my, cx0, y, cw, ROWH - 2);
-                round(g, cx0, y, cw, ROWH - 2, a(accent, hov ? 0x77 : 0x44));
-                g.drawCenteredString(font, Component.literal(ac.label()), cx0 + cw / 2, y + 5, WHITE);
-                if (hov) hoverTip = ac.tip();
-            } else if (o instanceof Step s) {
-                int y = rowY(s.row());
-                boolean hov = in(mx, my, cx0, y, cw, ROWH - 2);
-                round(g, cx0, y, cw, ROWH - 2, hov ? 0x2AFFFFFF : 0x16FFFFFF);
-                g.drawString(font, s.label(), cx0 + 8, y + 5, WHITE);
-                drawStepper(g, mx, my, rx - 104, rx - 26, rx - 57, y, s.fmt().apply(s.get().getAsInt()), accent);
-                if (hov) hoverTip = s.tip();
-            } else if (o instanceof FinderRow fr) {
-                drawFinderRow(g, mx, my, fr.f(), rowY(fr.row()), accent);
+            boolean over = hov(tx, tabY, tabW - 2, 20);
+            rrect(tx, tabY, tabW - 2, 20, sel ? a(acc, 0x55) : (over ? 0x28FFFFFF : 0x14FFFFFF));
+            if (sel) g.fill(tx + 4, tabY + 18, tx + tabW - 6, tabY + 20, acc);
+            ctext(TABS[i], tx + (tabW - 2) / 2, tabY + 6, sel ? WHITE : LIGHT);
+            if (clk(tx, tabY, tabW - 2, 20) && tab != i) {
+                tab = i;
+                listening = null;
+                search.setFocused(false);
+                cfgName.setFocused(false);
+                if (i == T_CONFIG) cfgList = ConfigStore.list();
             }
         }
 
-        if (tab == 5) {
-            String[] lines = {
-                "\u00a7lSniP Client 1.1.0",
-                "For Minecraft 1.21.11 (Fabric).",
-                "",
-                "Right Shift opens this window (rebind it in Controls).",
-                "Finders scan chunks your game has already loaded,",
-                "nearest first, and highlight the ones that score",
-                "at or above their threshold.",
-                "Lower threshold = more results and more false positives.",
-                "",
-                "Commands: /snip list, /snip clear",
-                "Use it only where client mods are allowed."
-            };
-            for (int i = 0; i < lines.length; i++) {
-                g.drawString(font, lines[i], cx0 + 4, top + i * 12, i == 0 ? accent : 0xFFC8CBD8);
-            }
+        int cx = x + 10, cy = y + 52, cw = w - 20, ch = h - 52 - 18;
+        switch (tab) {
+            case T_FINDERS -> tabFinders(cx, cy, cw, ch);
+            case T_BLOCKS -> tabBlocks(cx, cy, cw, ch, delta);
+            case T_ESP -> tabEsp(cx, cy, cw);
+            case T_CAMERA -> tabCamera(cx, cy, cw);
+            case T_VISUALS -> tabVisuals(cx, cy, cw);
+            case T_HOTKEYS -> tabHotkeys(cx, cy, cw);
+            case T_THEME -> tabTheme(cx, cy, cw);
+            case T_CONFIG -> tabConfig(cx, cy, cw, ch, delta);
+            default -> { }
         }
 
-        // footer
-        g.drawString(font, hoverTip.isEmpty() ? "Hover a setting for details." : hoverTip, winX + 112, winY + winH - 13, DIM);
+        footer(MAIN, "Left click toggles a finder, right click (or the = button) opens its settings.");
     }
 
-    private void drawStepper(GuiGraphics g, int mx, int my, int leftX, int rightX, int centerX, int y, String text, int accent) {
-        boolean hl = in(mx, my, leftX, y, 18, ROWH - 2);
-        boolean hr = in(mx, my, rightX, y, 18, ROWH - 2);
-        round(g, leftX, y + 1, 18, ROWH - 4, hl ? a(accent, 0x88) : 0x22FFFFFF);
-        round(g, rightX, y + 1, 18, ROWH - 4, hr ? a(accent, 0x88) : 0x22FFFFFF);
-        g.drawCenteredString(font, Component.literal("<"), leftX + 9, y + 5, WHITE);
-        g.drawCenteredString(font, Component.literal(">"), rightX + 9, y + 5, WHITE);
-        g.drawCenteredString(font, Component.literal(text), centerX, y + 5, WHITE);
+    // ----- Finders -----
+
+    private void tabFinders(int cx, int cy, int cw, int ch) {
+        int acc = SnipClient.config.accentRgb();
+        int gap = 8;
+        int cardW = (cw - gap) / 2;
+        int cardH = 40;
+        for (int i = 0; i < Finders.ALL.size(); i++) {
+            Finder f = Finders.ALL.get(i);
+            int x = cx + (i % 2) * (cardW + gap);
+            int y = cy + (i / 2) * (cardH + 6);
+            boolean over = hov(x, y, cardW, cardH);
+            rrect(x, y, cardW, cardH, over ? 0x30FFFFFF : 0x1CFFFFFF);
+            g.fill(x, y + 4, x + 3, y + cardH - 4, 0xFF000000 | (f.r << 16) | (f.g << 8) | f.b);
+            sw(x + 12, y + 8, f.enabled);
+            text(fit(f.title, cardW - 90), x + 44, y + 8, f.enabled ? WHITE : LIGHT);
+            text(f.found() + " found  |  " + f.range + " chunks", x + 44, y + 22, DIM);
+
+            int gx = x + cardW - 24, gy = y + 11;
+            boolean gh = hov(gx, gy, 18, 18);
+            rrect(gx, gy, 18, 18, gh ? a(acc, 0x99) : 0x26FFFFFF);
+            g.fill(gx + 4, gy + 5, gx + 14, gy + 6, WHITE);
+            g.fill(gx + 4, gy + 8, gx + 14, gy + 9, WHITE);
+            g.fill(gx + 4, gy + 11, gx + 14, gy + 12, WHITE);
+
+            if (over) setTip(f.description);
+            if (clk(gx, gy, 18, 18) || rclk(x, y, cardW, cardH)) {
+                openSettings(f);
+            } else if (clk(x, y, cardW, cardH)) {
+                f.enabled = !f.enabled;
+            }
+        }
     }
 
-    private void drawFinderRow(GuiGraphics g, int mx, int my, Finder f, int y, int accent) {
-        int x = cx0;
-        int h = ROWH - 2;
-        boolean hov = in(mx, my, x, y, cw, h);
-        round(g, x, y, cw, h, hov ? 0x2AFFFFFF : 0x16FFFFFF);
-        g.fill(x, y + 2, x + 2, y + h - 2, 0xFF000000 | (f.r << 16) | (f.g << 8) | f.b);
+    // ----- Blocks -----
 
-        switchAt(g, x + 6, y + 3, f.enabled, accent);
-        g.drawString(font, f.title, x + 36, y + 5, f.enabled ? WHITE : 0xFFB0B4C4);
+    private static List<BlockEntry> blocks() {
+        if (allBlocks == null) {
+            List<BlockEntry> l = new ArrayList<>();
+            for (Block b : BuiltInRegistries.BLOCK) {
+                if (b.defaultBlockState().isAir()) continue;
+                String key = BuiltInRegistries.BLOCK.getKey(b).toString();
+                String name = b.getName().getString();
+                l.add(new BlockEntry(b, key, (key + " " + name).toLowerCase(Locale.ROOT), new ItemStack(b)));
+            }
+            allBlocks = l;
+        }
+        return allBlocks;
+    }
 
-        round(g, x + 146, y + 2, 18, h - 4, f.tracer ? a(accent, 0xCC) : 0x22FFFFFF);
-        g.drawCenteredString(font, Component.literal("T"), x + 155, y + 5, f.tracer ? WHITE : DIM);
+    private static List<BlockEntry> filteredBlocks(SnipConfig c) {
+        String q = searchText.trim().toLowerCase(Locale.ROOT);
+        String fk = q + "|" + selectedOnly + "|" + c.blocks.size();
+        if (!fk.equals(filterKey)) {
+            List<BlockEntry> out = new ArrayList<>();
+            for (BlockEntry be : blocks()) {
+                if (selectedOnly && !c.blocks.contains(be.key())) continue;
+                if (!q.isEmpty() && !be.lower().contains(q)) continue;
+                out.add(be);
+            }
+            filtered = out;
+            filterKey = fk;
+        }
+        return filtered;
+    }
 
-        boolean hl = in(mx, my, x + 170, y, 16, h);
-        boolean hr = in(mx, my, x + 222, y, 16, h);
-        round(g, x + 170, y + 1, 16, h - 2, hl ? a(accent, 0x88) : 0x22FFFFFF);
-        round(g, x + 222, y + 1, 16, h - 2, hr ? a(accent, 0x88) : 0x22FFFFFF);
-        g.drawCenteredString(font, Component.literal("<"), x + 178, y + 5, WHITE);
-        g.drawCenteredString(font, Component.literal(">"), x + 230, y + 5, WHITE);
-        g.drawCenteredString(font, Component.literal(String.valueOf(f.threshold)), x + 204, y + 5, WHITE);
+    private void tabBlocks(int cx, int cy, int cw, int ch, float delta) {
+        SnipConfig c = SnipClient.config;
+        int acc = c.accentRgb();
 
-        g.drawString(font, String.valueOf(f.found()), x + 246, y + 5, f.found() > 0 ? 0xFF55FF55 : DIM);
+        // row 1
+        if (toggleRow("Block Finder", c.blockFinderEnabled, cx, cy, 130, 20,
+            "Outline and trace every selected block that is in loaded chunks.")) {
+            c.blockFinderEnabled = !c.blockFinderEnabled;
+            BlockSearch.clear();
+        }
+        if (toggleRow("Tracers", c.blockTracers, cx + 134, cy, 100, 20, "Draw a line to each selected block.")) {
+            c.blockTracers = !c.blockTracers;
+        }
+        int d = stepper("Max distance (chunks)", String.valueOf(c.blockRange), cx + 238, cy, 190, 20,
+            "How far around you to look for the selected blocks.");
+        if (d != 0) {
+            c.blockRange = clamp(c.blockRange + d * 2, 2, 32);
+            BlockSearch.clear();
+        }
+        int clearX = cx + 432;
+        if (cw - 432 >= 40 && button("Clear", clearX, cy, cw - 432, 20, false, "Unselect every block.")) {
+            c.blocks.clear();
+            BlockSearch.reload(c);
+        }
 
-        if (in(mx, my, x + 146, y, 18, h)) hoverTip = "Toggle the tracer line for " + f.title + ".";
-        else if (hov) hoverTip = f.description;
+        // row 2: search, selected-only, pager
+        int row2 = cy + 26;
+        search.visible = true;
+        search.active = true;
+        search.setX(cx);
+        search.setY(row2 + 2);
+        search.setWidth(170);
+        search.render(g, mx, my, delta);
+
+        if (toggleRow("Selected only", selectedOnly, cx + 176, row2, 120, 20, "Show only the blocks you picked.")) {
+            selectedOnly = !selectedOnly;
+            blockPage = 0;
+        }
+
+        // grid
+        int gy = row2 + 26;
+        int cell = 24;
+        int cols = Math.max(1, cw / (cell + 2));
+        int rowsN = Math.max(1, (ch - 26 - 26 - 14) / (cell + 2));
+        int perPage = cols * rowsN;
+        List<BlockEntry> list = filteredBlocks(c);
+        int pages = Math.max(1, (list.size() + perPage - 1) / perPage);
+        blockPage = clamp(blockPage, 0, pages - 1);
+
+        // pager (right side of row 2)
+        int pr = cx + cw;
+        if (button(">", pr - 22, row2, 22, 20, false, null)) blockPage = Math.min(pages - 1, blockPage + 1);
+        ctext((blockPage + 1) + " / " + pages, pr - 22 - 30, row2 + 6, WHITE);
+        if (button("<", pr - 22 - 60 - 22, row2, 22, 20, false, null)) blockPage = Math.max(0, blockPage - 1);
+
+        int start = blockPage * perPage;
+        int end = Math.min(list.size(), start + perPage);
+        for (int i = start; i < end; i++) {
+            BlockEntry be = list.get(i);
+            int idx = i - start;
+            int px = cx + (idx % cols) * (cell + 2);
+            int py = gy + (idx / cols) * (cell + 2);
+            boolean sel = c.blocks.contains(be.key());
+            boolean over = hov(px, py, cell, cell);
+            rrect(px, py, cell, cell, sel ? a(acc, 0x88) : (over ? 0x40FFFFFF : 0x1CFFFFFF));
+            if (sel) outline(px, py, cell, cell, acc);
+            if (!be.stack().isEmpty()) g.renderItem(be.stack(), px + 4, py + 4);
+            else ctext("?", px + cell / 2, py + 8, LIGHT);
+            if (over) setTip(be.key());
+            if (clk(px, py, cell, cell)) {
+                if (sel) c.blocks.remove(be.key());
+                else c.blocks.add(be.key());
+                BlockSearch.reload(c);
+            }
+        }
+        int sy = gy + rowsN * (cell + 2) + 1;
+        text(c.blocks.size() + " selected  |  showing " + list.size() + " blocks  |  "
+            + BlockSearch.visible().size() + " found nearby", cx, sy, DIM);
+    }
+
+    // ----- ESP -----
+
+    private void tabEsp(int cx, int cy, int cw) {
+        SnipConfig c = SnipClient.config;
+        int half = (cw - 8) / 2;
+        if (toggleRow("ESP (block outlines)", c.espEnabled, cx, cy, half, 22,
+            "Exact outlines for storage, spawners, beds and more, through walls.")) {
+            c.espEnabled = !c.espEnabled;
+        }
+        if (toggleRow("ESP tracers", c.espTracers, cx + half + 8, cy, half, 22, "Draw a line to every outlined block.")) {
+            c.espTracers = !c.espTracers;
+        }
+        int d = stepper("ESP max distance (blocks)", String.valueOf(c.espRange), cx, cy + 26, cw, 22,
+            "How far away blocks are outlined.");
+        if (d != 0) c.espRange = clamp(c.espRange + d * 16, 16, 256);
+
+        Esp.Cat[] cats = Esp.Cat.values();
+        for (int i = 0; i < cats.length; i++) {
+            Esp.Cat cat = cats[i];
+            int x = cx + (i % 2) * (half + 8);
+            int y = cy + 56 + (i / 2) * 26;
+            if (toggleRow(cat.label, c.espOn(cat), x, y, half, 22, "Show " + cat.label.toLowerCase(Locale.ROOT) + " in ESP.")) {
+                c.toggleEsp(cat);
+            }
+            g.fill(x + half - 10, y + 5, x + half - 4, y + 17, 0xFF000000 | (cat.r << 16) | (cat.g << 8) | cat.b);
+        }
+    }
+
+    // ----- Camera -----
+
+    private void tabCamera(int cx, int cy, int cw) {
+        SnipConfig c = SnipClient.config;
+        Minecraft mc = Minecraft.getInstance();
+        if (toggleRow("Freecam (camera flies through walls)", Freecam.active(), cx, cy, cw, 22,
+            "Your character stays put. Only the camera moves.")) {
+            Freecam.toggle(mc);
+        }
+        int d = stepper("Freecam speed (blocks/sec)", String.valueOf(c.freecamSpeed), cx, cy + 26, cw, 22,
+            "Hold your sprint key to move 3x faster.");
+        if (d != 0) c.freecamSpeed = clamp(c.freecamSpeed + d * 2, 2, 80);
+
+        text("Freecam hotkey", cx + 8, cy + 58 + 6, WHITE);
+        keyButton("freecam", cx + cw - 140, cy + 58, 140, 22);
+
+        String[] lines = {
+            "While freecam is on:",
+            "- WASD / Space / Shift move the camera, mouse looks around.",
+            "- Your real character does not move, attack or interact.",
+            "- You only see chunks the server already sent you.",
+            "Turn it off with the same hotkey (or the switch above)."
+        };
+        for (int i = 0; i < lines.length; i++) {
+            text(lines[i], cx + 8, cy + 94 + i * 12, i == 0 ? WHITE : LIGHT);
+        }
+    }
+
+    // ----- Visuals -----
+
+    private void tabVisuals(int cx, int cy, int cw) {
+        SnipConfig c = SnipClient.config;
+        int half = (cw - 8) / 2;
+        int rx = cx + half + 8;
+        int h = 22;
+
+        if (toggleRow("Finder boxes", c.showBoxes, cx, cy, half, h, "Colored boxes around flagged chunks.")) c.showBoxes = !c.showBoxes;
+        if (toggleRow("Tracer lines", c.tracers, cx, cy + 26, half, h, "Lines from you to every box that is drawn.")) c.tracers = !c.tracers;
+        if (toggleRow("HUD nearest-find line", c.hud, cx, cy + 52, half, h, "Closest find at the top-left of your screen.")) c.hud = !c.hud;
+        if (toggleRow("Chat alerts", c.chatAlerts, cx, cy + 78, half, h, "Coordinates in chat when a finder flags something.")) c.chatAlerts = !c.chatAlerts;
+
+        int d;
+        d = stepper("Box opacity", c.boxAlpha + "%", rx, cy, half, h, "How strong the box fill is.");
+        if (d != 0) c.boxAlpha = clamp(c.boxAlpha + d * 5, 5, 80);
+        d = stepper("Tracer opacity", c.tracerAlpha + "%", rx, cy + 26, half, h, "How see-through the lines are.");
+        if (d != 0) c.tracerAlpha = clamp(c.tracerAlpha + d * 10, 10, 100);
+        d = stepper("Tracer width", String.valueOf(c.tracerWidth), rx, cy + 52, half, h, "Line thickness.");
+        if (d != 0) c.tracerWidth = clamp(c.tracerWidth + d, 1, 5);
+        d = stepper("Max boxes per source", String.valueOf(c.maxDraw), rx, cy + 78, half, h,
+            "Boxes and tracers drawn per finder/ESP/block search. Lower if FPS drops.");
+        if (d != 0) c.maxDraw = clamp(c.maxDraw + d * 500, 500, 8000);
+        d = stepper("Scan speed (ms/tick)", c.budgetMs + " ms", rx, cy + 104, half, h,
+            "Time spent scanning chunks each tick. Higher finds things faster but costs FPS.");
+        if (d != 0) c.budgetMs = clamp(c.budgetMs + d, 1, 8);
+
+        text("Boxes and tracers go through walls. Tracers are drawn to every box that is drawn.", cx + 8, cy + 140, LIGHT);
+    }
+
+    // ----- Hotkeys -----
+
+    private void tabHotkeys(int cx, int cy, int cw) {
+        int half = (cw - 8) / 2;
+        int n = Hotkeys.ACTIONS.size();
+        int perCol = (n + 1) / 2;
+        for (int i = 0; i < n; i++) {
+            Hotkeys.Action act = Hotkeys.ACTIONS.get(i);
+            int col = i / perCol;
+            int row = i % perCol;
+            int x = cx + col * (half + 8);
+            int y = cy + row * 26;
+            rrect(x, y, half, 22, 0x1CFFFFFF);
+            text(fit(act.label(), half - 108), x + 8, y + 7, WHITE);
+            keyButton(act.id(), x + half - 98, y + 1, 96, 20);
+        }
+        text("Click a key box, then press the key you want. Backspace clears it.", cx + 8, cy + perCol * 26 + 4, LIGHT);
+    }
+
+    // ----- Theme -----
+
+    private void tabTheme(int cx, int cy, int cw) {
+        SnipConfig c = SnipClient.config;
+        int half = (cw - 8) / 2;
+
+        text("Theme", cx + 4, cy + 6, WHITE);
+        for (int i = 0; i < THEME_NAMES.length; i++) {
+            if (button(THEME_NAMES[i], cx + 70 + i * 78, cy, 74, 20, c.theme == i, null)) c.theme = i;
+        }
+        text("Accent", cx + 4, cy + 32, WHITE);
+        for (int i = 0; i < PRESET_ACCENTS.length; i++) {
+            int[] p = PRESET_ACCENTS[i];
+            int sx = cx + 70 + i * 30;
+            int col = 0xFF000000 | (p[0] << 16) | (p[1] << 8) | p[2];
+            boolean over = hov(sx, cy + 26, 26, 20);
+            rrect(sx, cy + 26, 26, 20, col);
+            if (over) outline(sx, cy + 26, 26, 20, WHITE);
+            if (clk(sx, cy + 26, 26, 20)) {
+                c.accentR = p[0];
+                c.accentG = p[1];
+                c.accentB = p[2];
+            }
+        }
+
+        int y = cy + 54;
+        int d;
+        d = stepper("Accent red", String.valueOf(c.accentR), cx, y, half, 22, "Fine-tune the accent color.");
+        if (d != 0) c.accentR = clamp(c.accentR + d * 5, 0, 255);
+        d = stepper("Accent green", String.valueOf(c.accentG), cx, y + 26, half, 22, null);
+        if (d != 0) c.accentG = clamp(c.accentG + d * 5, 0, 255);
+        d = stepper("Accent blue", String.valueOf(c.accentB), cx, y + 52, half, 22, null);
+        if (d != 0) c.accentB = clamp(c.accentB + d * 5, 0, 255);
+        d = stepper("Window opacity", c.uiAlpha + "%", cx, y + 78, half, 22, "How see-through the windows are.");
+        if (d != 0) c.uiAlpha = clamp(c.uiAlpha + d * 5, 40, 100);
+
+        int rx = cx + half + 8;
+        d = stepper("Corner roundness", String.valueOf(c.corner), rx, y, half, 22, "0 = square corners.");
+        if (d != 0) c.corner = clamp(c.corner + d, 0, 3);
+        d = stepper("Window width", String.valueOf(c.winW), rx, y + 26, half, 22, "Takes effect when you reopen the window.");
+        if (d != 0) c.winW = clamp(c.winW + d * 20, 460, 700);
+        d = stepper("Window height", String.valueOf(c.winH), rx, y + 52, half, 22, "Takes effect when you reopen the window.");
+        if (d != 0) c.winH = clamp(c.winH + d * 20, 240, 420);
+        if (button("Reset appearance", rx, y + 78, half, 22, false, "Back to the default theme and accent.")) {
+            c.theme = 0;
+            c.accentR = 230;
+            c.accentG = 57;
+            c.accentB = 70;
+            c.uiAlpha = 95;
+            c.corner = 2;
+            c.winW = 520;
+            c.winH = 300;
+        }
+        text("Drag a window by its title bar to move it. Positions are saved.", cx + 4, y + 108, LIGHT);
+    }
+
+    // ----- Config -----
+
+    private void tabConfig(int cx, int cy, int cw, int ch, float delta) {
+        SnipConfig c = SnipClient.config;
+        text("Save config", cx + 2, cy, WHITE);
+        cfgName.visible = true;
+        cfgName.active = true;
+        cfgName.setX(cx);
+        cfgName.setY(cy + 14);
+        cfgName.setWidth(cw - 96);
+        cfgName.render(g, mx, my, delta);
+        if (button("Save", cx + cw - 90, cy + 12, 90, 20, true, "Save every setting under this name.")) {
+            String n = cfgName.getValue().trim();
+            if (!n.isEmpty() && ConfigStore.save(n)) {
+                cfgName.setValue("");
+                cfgList = ConfigStore.list();
+            }
+        }
+
+        text("Your configs", cx + 2, cy + 42, WHITE);
+        int perPage = 5;
+        int pages = Math.max(1, (cfgList.size() + perPage - 1) / perPage);
+        cfgPage = clamp(cfgPage, 0, pages - 1);
+        if (pages > 1) {
+            if (button("<", cx + cw - 70, cy + 38, 22, 16, false, null)) cfgPage = Math.max(0, cfgPage - 1);
+            ctext((cfgPage + 1) + "/" + pages, cx + cw - 35, cy + 42, WHITE);
+            if (button(">", cx + cw - 22, cy + 38, 22, 16, false, null)) cfgPage = Math.min(pages - 1, cfgPage + 1);
+        }
+
+        int start = cfgPage * perPage;
+        int end = Math.min(cfgList.size(), start + perPage);
+        if (cfgList.isEmpty()) text("No saved configs yet. Type a name above and press Save.", cx + 6, cy + 64, LIGHT);
+        for (int i = start; i < end; i++) {
+            String name = cfgList.get(i);
+            int y = cy + 58 + (i - start) * 28;
+            rrect(cx, y, cw, 24, 0x1CFFFFFF);
+            text(fit(name, cw - 270), cx + 10, y + 8, WHITE);
+            int bx = cx + cw - 258;
+            if (button("Load", bx, y + 3, 76, 18, false, "Replace the current settings with this config.")) {
+                ConfigStore.load(name);
+                c = SnipClient.config;
+            }
+            if (button("Update", bx + 82, y + 3, 76, 18, false, "Overwrite this config with the current settings.")) {
+                ConfigStore.save(name);
+            }
+            if (button("Delete", bx + 164, y + 3, 76, 18, false, "Delete this config.")) {
+                ConfigStore.delete(name);
+                cfgList = ConfigStore.list();
+            }
+        }
+    }
+
+    // ---------- settings window ----------
+
+    private void drawSettings() {
+        if (settingsFinder == null) {
+            SET.open = false;
+            return;
+        }
+        Finder f = settingsFinder;
+        cur = SET;
+        tipText = "";
+        windowFrame(SET, f.title);
+
+        int x = SET.x + 10, w = SET.w - 20;
+        int y = SET.y + 30;
+
+        if (toggleRow("Enabled", f.enabled, x, y, w, 22, null)) f.enabled = !f.enabled;
+        int d = stepper("Max distance (chunks)", String.valueOf(f.range), x, y + 26, w, 22,
+            "How far from you this finder looks. Capped by your render distance.");
+        if (d != 0) {
+            f.range = clamp(f.range + d * 2, 2, 32);
+            f.clear();
+        }
+        d = stepper("Threshold", String.valueOf(f.threshold), x, y + 52, w, 22,
+            "Lower finds more (and more false positives). Higher finds fewer.");
+        if (d != 0) {
+            int size = (d > 0 ? f.threshold >= 20 : f.threshold > 20) ? 5 : 1;
+            f.threshold = clamp(f.threshold + d * size, 1, 500);
+            f.refresh();
+        }
+        if (toggleRow("Tracer line", f.tracer, x, y + 78, w, 22, "Draw a line to everything this finder flags.")) f.tracer = !f.tracer;
+
+        text("Hotkey", x + 8, y + 108 + 6, WHITE);
+        keyButton("finder:" + f.id, x + w - 120, y + 108, 120, 22);
+
+        int ty = y + 138;
+        for (FormattedCharSequence line : font.split(Component.literal(f.description), w - 4)) {
+            g.drawString(font, line, x + 2, ty, LIGHT);
+            ty += 10;
+        }
+        footer(SET, "");
+    }
+
+    // ---------- lifecycle ----------
+
+    @Override
+    public boolean shouldCloseOnEsc() {
+        return listening == null;
     }
 
     @Override
@@ -335,6 +816,9 @@ public class SnipScreen extends Screen {
 
     @Override
     public void removed() {
-        SnipClient.config.save();
+        SnipConfig c = SnipClient.config;
+        c.winX = MAIN.x;
+        c.winY = MAIN.y;
+        c.save();
     }
 }

@@ -1,17 +1,14 @@
 package dev.snip;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -19,34 +16,33 @@ import net.minecraft.resources.Identifier;
 
 public class SnipClient implements ClientModInitializer {
     public static SnipConfig config;
-    private static KeyMapping openKey;
 
     @Override
     public void onInitializeClient() {
         config = SnipConfig.load();
         Finders.applyConfig(config);
+        BlockSearch.reload(config);
 
-        KeyMapping.Category category = KeyMapping.Category.register(
-            Identifier.fromNamespaceAndPath("snip", "main"));
-        openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-            "key.snip.gui", InputConstants.Type.KEYSYM, InputConstants.KEY_RSHIFT, category));
+        // Keep the real player from reacting to keys while freecam is active.
+        ClientTickEvents.START_CLIENT_TICK.register(Freecam::suppressInput);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (openKey.consumeClick()) {
-                client.setScreen(new SnipScreen());
+            if (client.level == null || client.player == null) {
+                if (Freecam.active()) Freecam.stop(client);
+                return;
             }
-            if (client.level == null || client.player == null) return;
 
-            // Finders share one small time budget per tick, nearest chunks first.
-            int enabled = 0;
+            // Finders and the block search share one small time budget per tick, nearest chunks first.
+            int users = config.blockFinderEnabled ? 1 : 0;
             for (Finder f : Finders.ALL) {
-                if (f.enabled) enabled++;
+                if (f.enabled) users++;
             }
-            if (enabled > 0) {
-                long per = Math.max(300_000L, config.budgetMs * 1_000_000L / enabled);
+            if (users > 0) {
+                long per = Math.max(300_000L, config.budgetMs * 1_000_000L / users);
                 for (Finder f : Finders.ALL) {
                     if (f.enabled) f.tick(client, config, per);
                 }
+                BlockSearch.tick(client, config, per);
             }
 
             if (config.espEnabled) {
@@ -67,15 +63,23 @@ public class SnipClient implements ClientModInitializer {
                 .then(ClientCommandManager.literal("list").executes(c -> list(c.getSource())))
                 .then(ClientCommandManager.literal("clear").executes(c -> {
                     Finders.ALL.forEach(Finder::clear);
+                    BlockSearch.clear();
                     c.getSource().sendFeedback(Component.literal("[SniP] Cleared all finds."));
                     return Command.SINGLE_SUCCESS;
                 }))));
     }
 
-    /** Small HUD line pointing at the closest find. */
+    /** Small HUD lines: nearest find and freecam status. */
     private static void renderHud(GuiGraphics graphics, DeltaTracker tickCounter) {
         Minecraft mc = Minecraft.getInstance();
-        if (!config.hud || mc.player == null || mc.options.hideGui || mc.screen != null) return;
+        if (mc.player == null || mc.options.hideGui || mc.screen != null) return;
+
+        int y = 6;
+        if (Freecam.active()) {
+            graphics.drawString(mc.font, "Freecam ON", 6, y, 0xFF55FFFF);
+            y += 11;
+        }
+        if (!config.hud) return;
 
         Finder bestFinder = null;
         Finder.Hit best = null;
@@ -95,7 +99,7 @@ public class SnipClient implements ClientModInitializer {
 
         String line = String.format("SniP: nearest %s  %dm  (%d, %d, %d)",
             bestFinder.title, (int) Math.sqrt(bestDist), (int) best.cx(), (int) best.cy(), (int) best.cz());
-        graphics.drawString(mc.font, line, 6, 6, 0xFFFFAA33);
+        graphics.drawString(mc.font, line, 6, y, 0xFFFFAA33);
     }
 
     private static int list(FabricClientCommandSource source) {

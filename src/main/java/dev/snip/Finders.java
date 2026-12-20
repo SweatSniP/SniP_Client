@@ -56,6 +56,7 @@ public final class Finders {
                 f.enabled = s.enabled;
                 f.threshold = Math.max(1, s.threshold);
                 f.tracer = s.tracer;
+                f.range = Math.max(2, s.range);
             }
         }
     }
@@ -64,6 +65,7 @@ public final class Finders {
         for (Finder f : ALL) {
             f.enabled = false;
             f.tracer = true;
+            f.range = 32;
             f.threshold = f.defaultThreshold;
             f.refresh();
         }

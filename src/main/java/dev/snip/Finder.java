@@ -39,6 +39,7 @@ public class Finder {
     public boolean enabled = false;
     public boolean tracer = true;
     public int threshold;
+    public int range = 32; // max distance in chunks (also capped by render distance)
 
     private final Analyzer analyzer;
     private final Map<Long, Hit> all = new HashMap<>();
@@ -84,7 +85,7 @@ public class Finder {
     }
 
     /** All chunk offsets within a radius, sorted nearest-first. */
-    private static int[][] offsets(int rad) {
+    static int[][] offsets(int rad) {
         return OFFSETS.computeIfAbsent(rad, rr -> {
             int[][] list = new int[(2 * rr + 1) * (2 * rr + 1)][];
             int n = 0;
@@ -111,7 +112,7 @@ public class Finder {
 
         int pcx = player.blockPosition().getX() >> 4;
         int pcz = player.blockPosition().getZ() >> 4;
-        int rad = Math.max(2, Math.min(cfg.range, mc.options.renderDistance().get()));
+        int rad = Math.max(2, Math.min(range, mc.options.renderDistance().get()));
         if (pcx != lastPcx || pcz != lastPcz || rad != lastRad) {
             cursor = 0;
             lastPcx = pcx;

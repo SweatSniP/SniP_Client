@@ -1,21 +1,19 @@
-# SniP Client 1.1 (standalone Fabric mod, Minecraft 1.21.11)
+# SniP Client 2.0 (standalone Fabric mod, Minecraft 1.21.11)
 
 No Meteor needed. Needs Fabric Loader 0.18+ and Fabric API for 1.21.11.
 
-## What's new in 1.1
-- One tabbed window (Finders, ESP, Tracers, Visuals, Settings, About) with a dark theme and 6 accent colors.
-- Faster scanning: nearest chunks first, shared per-tick time budget, per-block caching, no rescan when you change a threshold.
-- Tracer lines: half-transparent lines from your crosshair to the nearest finds, through walls.
-- Cave Analyzer: scores underground air volume (overworld).
-- Better Sus Chunk Detector: player-made block mix, straight 1x2 tunnels (strip mines/highways), variety bonuses, village down-weighting.
-- ESP: exact outlines for chests, barrels, shulkers, ender chests, furnaces, hoppers/dispensers, spawners, beds, signs, enchant/brew/beacon.
+## Hotkeys (all rebindable in the Hotkeys tab)
+- Right Shift: open the SniP window
+- Right Alt: freecam (camera flies through walls, your character stays put)
 
-## Use
-1. Put the jar in `mods` with Fabric API.
-2. Press Right Shift in game.
-3. Finders tab: click a finder to turn it on. "Line" toggles its tracer. < > change the threshold (lower = more results).
-4. Settings are saved automatically to `config/snip-client.json`. Commands: `/snip list`, `/snip clear`.
+## The window
+Drag it by the title bar. Tabs: Finders, Blocks, ESP, Camera, Visuals, Hotkeys, Theme, Config.
+- Finders: click a card to turn it on/off; right click (or the = button) opens its own settings window
+  (max distance, threshold, tracer, hotkey).
+- Blocks: pick any block in the game; every one that is loaded nearby gets a box and a line.
+- Theme: themes, accent color, opacity, corner roundness, window size.
+- Config: save, load, update and delete named configs.
 
 ## Build
-GitHub: upload this folder (keep `.github`), then Actions > latest run > Artifacts > snip-client-jar.
-Local: JDK 21 + Gradle 9.2.1, then `gradle build`; jar is `build/libs/snip-client-1.1.0.jar`.
+GitHub: upload everything (keep `.github`), then Actions > build > Run workflow > Artifacts.
+Local: JDK 21 + Gradle 9.2.1, then `gradle build`; jar is `build/libs/snip-client-2.0.0.jar`.

@@ -81,7 +81,7 @@ public final class Esp {
             for (int dz = -rad; dz <= rad; dz++) {
                 ChunkAccess chunk = level.getChunk(pcx + dx, pcz + dz, ChunkStatus.FULL, false);
                 if (!(chunk instanceof LevelChunk levelChunk)) continue;
-for (BlockEntity be : levelChunk.getBlockEntities().values()) {
+                for (BlockEntity be : levelChunk.getBlockEntities().values()) {
                     String id = BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).getPath();
                     Cat cat = classify(id);
                     if (cat == null || !cfg.espOn(cat)) continue;
