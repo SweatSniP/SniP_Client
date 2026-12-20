@@ -1,11 +1,6 @@
 name: build
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
   workflow_dispatch:
-permissions:
-  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,13 +13,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.2.1
-      - run: gradle build
-      - uses: actions/upload-artifact@v4
+      - name: Build
+        shell: bash
+        run: gradle build --console=plain 2>&1 | tee build.log
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
         with:
           name: snip-client-jar
           path: build/libs/*.jar
-      - name: Attach jar to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: build/libs/*.jar
