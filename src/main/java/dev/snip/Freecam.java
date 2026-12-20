@@ -1,7 +1,6 @@
 package dev.snip;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
@@ -60,10 +59,11 @@ public final class Freecam {
         while (mc.options.keyPickItem.consumeClick()) { }
     }
 
-    private static boolean down(Minecraft mc, KeyMapping km) {
-        InputConstants.Key k = km.getKey();
-        if (k.getType() != InputConstants.Type.KEYSYM) return false;
-        return InputConstants.isKeyDown(mc.getWindow(), k.getValue());
+    // Fixed physical keys for camera movement (W A S D, Space, Left Shift, Left Ctrl).
+    private static final int K_W = 87, K_A = 65, K_S = 83, K_D = 68, K_SPACE = 32, K_SHIFT = 340, K_CTRL = 341;
+
+    private static boolean down(Minecraft mc, int key) {
+        return InputConstants.isKeyDown(mc.getWindow(), key);
     }
 
     /** Called every rendered frame. */
@@ -85,16 +85,16 @@ public final class Freecam {
             double rx = -Math.cos(yaw), rz = -Math.sin(yaw);  // right
 
             double mx = 0, mz = 0, my = 0;
-            if (down(mc, mc.options.keyUp)) { mx += fx; mz += fz; }
-            if (down(mc, mc.options.keyDown)) { mx -= fx; mz -= fz; }
-            if (down(mc, mc.options.keyRight)) { mx += rx; mz += rz; }
-            if (down(mc, mc.options.keyLeft)) { mx -= rx; mz -= rz; }
+            if (down(mc, K_W)) { mx += fx; mz += fz; }
+            if (down(mc, K_S)) { mx -= fx; mz -= fz; }
+            if (down(mc, K_D)) { mx += rx; mz += rz; }
+            if (down(mc, K_A)) { mx -= rx; mz -= rz; }
             double len = Math.sqrt(mx * mx + mz * mz);
             if (len > 0) { mx /= len; mz /= len; }
-            if (down(mc, mc.options.keyJump)) my += 1;
-            if (down(mc, mc.options.keyShift)) my -= 1;
+            if (down(mc, K_SPACE)) my += 1;
+            if (down(mc, K_SHIFT)) my -= 1;
 
-            double speed = cfg.freecamSpeed * (down(mc, mc.options.keySprint) ? 3.0 : 1.0);
+            double speed = cfg.freecamSpeed * (down(mc, K_CTRL) ? 3.0 : 1.0);
             x += mx * speed * dt;
             y += my * speed * dt;
             z += mz * speed * dt;
