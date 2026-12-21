@@ -62,8 +62,10 @@ public final class Spotify {
             clientSecret = str(o, "client_secret");
             refresh = str(o, "refresh_token");
             tokenLoaded = System.currentTimeMillis();
+            lastPoll = 0;
+            busy = false;
             if (token.isEmpty() && refresh.isEmpty()) status = "Put your token in config/snip-spotify.json";
-            else if (status.startsWith("Put") || status.equals("Not started")) status = "Connecting...";
+            else status = "Reloaded token (" + token.length() + " characters), connecting...";
         } catch (Exception e) {
             status = "Could not read snip-spotify.json";
         }
@@ -71,7 +73,7 @@ public final class Spotify {
 
     private static String str(JsonObject o, String k) {
         JsonElement e = o.get(k);
-        return e == null || e.isJsonNull() ? "" : e.getAsString().trim();
+        return e == null || e.isJsonNull() ? "" : e.getAsString().trim().replace("\"", "").replace("Bearer ", "").replaceAll("\\s+", "");
     }
 
     public static void tick(SnipConfig cfg) {
@@ -105,12 +107,16 @@ public final class Spotify {
             return;
         }
         if (code == 401) {
-            status = "Token expired";
+            status = "Spotify rejected the token (401): " + reason(resp.body());
             refreshToken();
             return;
         }
+        if (code == 403) {
+            status = "Spotify says no (403): " + reason(resp.body()) + " - the token may lack the playback scopes";
+            return;
+        }
         if (code != 200) {
-            status = "Spotify error " + code;
+            status = "Spotify error " + code + ": " + reason(resp.body());
             return;
         }
         try {
@@ -142,10 +148,20 @@ public final class Spotify {
         }
     }
 
+    /** Pulls the message out of a Spotify error reply. */
+    private static String reason(String body) {
+        try {
+            JsonObject o = JsonParser.parseString(body).getAsJsonObject();
+            if (o.has("error") && o.get("error").isJsonObject()) return str(o.getAsJsonObject("error"), "message");
+        } catch (Exception ignored) {
+            // not JSON
+        }
+        return "no details";
+    }
+
     private static void refreshToken() {
         if (refresh.isEmpty() || clientId.isEmpty() || clientSecret.isEmpty()) {
-            status = "Token expired - paste a new one into snip-spotify.json, then press Reload";
-            return;
+            return; // keep the message from the 401 so you can see why
         }
         String basic = Base64.getEncoder().encodeToString((clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8));
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://accounts.spotify.com/api/token"))
@@ -227,3 +243,4 @@ public final class Spotify {
         return (s / 60) + ":" + String.format("%02d", s % 60);
     }
 }
+
