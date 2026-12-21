@@ -34,6 +34,27 @@ public final class Hotkeys {
         l.add(new Action("autototem", "Auto Totem", KEY_NONE));
         l.add(new Action("autocrystal", "Auto Crystal", KEY_NONE));
         l.add(new Action("builder", "Auto Builder", KEY_NONE));
+        l.add(new Action("zoom", "Zoom (hold)", KEY_NONE));
+        l.add(new Action("emotes", "Emote wheel (hold)", 71));
+        for (int i = 0; i < Emotes.NAMES.length; i++) l.add(new Action("emote:" + i, "Emote: " + Emotes.NAMES[i], KEY_NONE));
+        l.add(new Action("spotify:play", "Spotify play / pause", KEY_NONE));
+        l.add(new Action("spotify:next", "Spotify next", KEY_NONE));
+        l.add(new Action("spotify:prev", "Spotify previous", KEY_NONE));
+        l.add(new Action("cosmetics", "Particle cosmetics", KEY_NONE));
+        l.add(new Action("route:rec", "Route record / stop", KEY_NONE));
+        l.add(new Action("route:play", "Route play", KEY_NONE));
+        l.add(new Action("fullbright", "Fullbright", KEY_NONE));
+        l.add(new Action("screenshot", "Take screenshot", KEY_NONE));
+        l.add(new Action("hudedit", "Edit HUD", KEY_NONE));
+        l.add(new Action("minimap", "Minimap", KEY_NONE));
+        l.add(new Action("refresh:sus", "Refresh Sus Chunk Detector", KEY_NONE));
+        l.add(new Action("refresh:blocks", "Refresh Block Finder", KEY_NONE));
+        l.add(new Action("refresh:all", "Refresh everything", KEY_NONE));
+        l.add(new Action("cmd:rtp", "Send /rtp", KEY_NONE));
+        l.add(new Action("cmd:ah", "Send /ah", KEY_NONE));
+        l.add(new Action("cmd:friends", "Send /friends", KEY_NONE));
+        l.add(new Action("cmd:home", "Send /home", KEY_NONE));
+        l.add(new Action("cmd:sell", "Send /sell", KEY_NONE));
         for (int i = 1; i <= ConfigStore.SLOTS; i++) l.add(new Action("preset" + i, "Load preset " + i, KEY_NONE));
         for (Finder f : Finders.ALL) l.add(new Action("finder:" + f.id, f.title, KEY_NONE));
         return l;
@@ -87,6 +108,7 @@ public final class Hotkeys {
             boolean now = InputConstants.isKeyDown(mc.getWindow(), k);
             boolean was = PREV.getOrDefault(a.id(), false);
             PREV.put(a.id(), now);
+            if (a.id().equals("zoom")) { Modules.zoomHeld = now && mc.screen == null; continue; }
             if (now && !was && mc.screen == null) fire(a.id(), mc, cfg);
         }
     }
@@ -128,12 +150,62 @@ public final class Hotkeys {
                 cfg.autoCrystal = !cfg.autoCrystal;
                 say(mc, "Auto Crystal", cfg.autoCrystal);
             }
+            case "emotes" -> {
+                if (cfg.emotesOn) mc.setScreen(new EmoteWheel(cfg.bindOf("emotes")));
+            }
+            case "spotify:play" -> Spotify.playPause();
+            case "spotify:next" -> Spotify.next();
+            case "spotify:prev" -> Spotify.previous();
+            case "cosmetics" -> {
+                cfg.cosOn = !cfg.cosOn;
+                say(mc, "Cosmetics", cfg.cosOn);
+            }
+            case "route:rec" -> {
+                if (Routes.recording()) Routes.stopRecording();
+                else Routes.startRecording(mc);
+                say(mc, "Route recording", Routes.recording());
+            }
+            case "route:play" -> {
+                if (Routes.playing()) Routes.stopPlaying();
+                else Routes.play();
+            }
+            case "fullbright" -> {
+                cfg.fullbright = !cfg.fullbright;
+                say(mc, "Fullbright", cfg.fullbright);
+            }
+            case "screenshot" -> Modules.screenshot(mc);
+            case "hudedit" -> mc.setScreen(new HudEditor());
+            case "minimap" -> {
+                cfg.mmOn = !cfg.mmOn;
+                say(mc, "Minimap", cfg.mmOn);
+            }
+            case "refresh:sus" -> {
+                for (Finder f : Finders.ALL) {
+                    if (f.id.equals("sus-chunk-detector")) f.rescan();
+                }
+                if (mc.player != null) mc.player.displayClientMessage(Component.literal("[SniP] Sus chunks refreshed"), true);
+            }
+            case "refresh:blocks" -> {
+                BlockSearch.clear();
+                if (mc.player != null) mc.player.displayClientMessage(Component.literal("[SniP] Block finder refreshed"), true);
+            }
+            case "refresh:all" -> {
+                Finders.ALL.forEach(Finder::rescan);
+                BlockSearch.clear();
+                Esp.clear();
+                if (mc.player != null) mc.player.displayClientMessage(Component.literal("[SniP] Everything refreshed"), true);
+            }
             case "builder" -> {
                 Builder.setRunning(!Builder.running());
                 say(mc, "Auto Builder", Builder.running());
             }
             default -> {
-                if (id.startsWith("preset")) {
+                if (id.startsWith("emote:")) {
+                    if (cfg.emotesOn) Emotes.start(mc, Integer.parseInt(id.substring(6)));
+                } else if (id.startsWith("cmd:")) {
+                    // typed and sent instantly, no chat screen
+                    if (mc.getConnection() != null) mc.getConnection().sendCommand(id.substring(4));
+                } else if (id.startsWith("preset")) {
                     int n = id.charAt(6) - '0';
                     if (mc.player != null) {
                         boolean ok = ConfigStore.load(n);

@@ -12,6 +12,15 @@ import java.util.List;
 import java.util.Map;
 
 public class SnipConfig {
+    public static class Widget {
+        public boolean on;
+        public int x, y;
+        public int scale = 100;     // percent
+        public int color = 0xFFFFFF;
+        public boolean shadow = true;
+        public boolean bg = false;
+    }
+
     public static class State {
         public boolean enabled;
         public int threshold;
@@ -36,9 +45,15 @@ public class SnipConfig {
     public int accentR = 230, accentG = 57, accentB = 70;
     public boolean rainbowAccent = false;
     public int uiAlpha = 95;       // percent
-    public int corner = 2;         // 0..3
+    public int corner = 2;         // old setting, no longer used
+    public int radiusWin = 12;     // window corner radius in pixels (0..40)
+    public int radiusCtl = 6;      // button / card corner radius in pixels (0..20)
+    public int cornerStyle = 0;    // 0 round, 1 chamfer, 2 square
+    public int cornerMask = 15;    // which corners are shaped: TL=1 TR=2 BL=4 BR=8
+    public int outlineThick = 1;
     public int logoStyle = 0;      // 0 pixel, 1 neon, 2 rainbow
     public int logoScale = 3;      // 2..4
+    public int logoFont = 0;       // 0 slanted, 1 upright, 2 wide
     public int tabLayout = 0;      // 0 = tabs on the left, 1 = tabs on top
     public boolean winSaved = false;
     public int winX = 0, winY = 0, winW = 560, winH = 330;
@@ -87,7 +102,52 @@ public class SnipConfig {
     public boolean xhEntity = true;
     public int xhEntColor = 0;
     public int xhOffX = 0, xhOffY = 0;
+    public boolean xhInvert = false;   // colours are inverted against whatever is behind the crosshair
     public boolean xhTop = true, xhBottom = true, xhLeft = true, xhRight = true;
+
+    // sus chunk detector
+    public boolean susDeepOnly = false; // ignore anything near the surface, look only underground
+
+    // quality of life
+    public boolean fullbright = false;
+    public boolean zoomEnabled = true;
+    public int zoomStrength = 40;       // tenths: 40 = 4.0x
+    public boolean zoomSmooth = true;
+    public boolean zoomScroll = true;   // mouse wheel changes zoom while zooming
+    public boolean deathPos = true;
+    public boolean deathChat = true;
+    public boolean deathTracer = true;
+    public boolean deathHud = true;
+    public double deathX, deathY, deathZ;
+    public String deathDim = "";
+    public boolean hasDeath = false;
+    public boolean shotOnDeath = false;
+
+    // spotify / emotes / cosmetics / routes / textures
+    public boolean spotifyOn = false;
+    public int spotifyPoll = 3;
+    public boolean emotesOn = true;
+    public boolean cosOn = false, cosHalo = true, cosWings = false, cosOrbs = false, cosTrail = false, cosAura = false;
+    public boolean cosThirdOnly = true;
+    public int cosParticle = 0, cosDensity = 3, cosSize = 5, cosSpeed = 5;
+    public boolean routeShow = true;
+    public int routeSpeed = 1;
+    public int texMode = 0, texR = 255, texG = 120, texB = 0, texStrength = 80;
+    public List<String> texEnts = new ArrayList<>();
+    public int modCat = 0;
+
+    // hud
+    public boolean hudMaster = true;
+    public Map<String, Widget> widgets = new HashMap<>();
+    public boolean mmOn = false;
+    public int mmX = -1, mmY = 4;       // x = -1 means "top right"
+    public int mmSize = 96;
+    public int mmZoom = 1;              // blocks per pixel cell, 1..4
+    public int mmShape = 0;             // 0 square, 1 circle
+    public boolean mmBorder = true;
+    public int mmAlpha = 90;
+    public boolean mmFinds = true;
+    public boolean mmPlayers = true;
 
     // combat
     public boolean autoTotem = false;
@@ -155,7 +215,8 @@ public class SnipConfig {
     public void resetAppearance() {
         SnipConfig d = new SnipConfig();
         accentR = d.accentR; accentG = d.accentG; accentB = d.accentB; rainbowAccent = d.rainbowAccent;
-        uiAlpha = d.uiAlpha; corner = d.corner; logoStyle = d.logoStyle; logoScale = d.logoScale;
+        uiAlpha = d.uiAlpha; radiusWin = d.radiusWin; radiusCtl = d.radiusCtl; cornerStyle = d.cornerStyle;
+        cornerMask = d.cornerMask; outlineThick = d.outlineThick; logoStyle = d.logoStyle; logoScale = d.logoScale; logoFont = d.logoFont;
         tabLayout = d.tabLayout; winW = d.winW; winH = d.winH;
         bgType = d.bgType; bgR1 = d.bgR1; bgG1 = d.bgG1; bgB1 = d.bgB1;
         bgR2 = d.bgR2; bgG2 = d.bgG2; bgB2 = d.bgB2; bgScale = d.bgScale; bgSpeed = d.bgSpeed;
@@ -173,6 +234,8 @@ public class SnipConfig {
             if (c.finders == null) c.finders = new HashMap<>();
             if (c.espCats == null) c.espCats = new HashMap<>();
             if (c.binds == null) c.binds = new HashMap<>();
+            if (c.widgets == null) c.widgets = new HashMap<>();
+            if (c.texEnts == null) c.texEnts = new ArrayList<>();
             if (c.blocks == null) c.blocks = new ArrayList<>();
             return c;
         } catch (Exception e) {

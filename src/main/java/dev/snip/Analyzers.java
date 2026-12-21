@@ -33,14 +33,23 @@ public final class Analyzers {
     }
 
     public static int susWeight(String id) {
-        if (id.equals("bell")) return 1; // only used to recognise villages
+        // markers: counted so natural structures can be recognised, but they add nothing to the score
+        switch (id) {
+            case "bell": case "end_portal_frame": case "cobweb": case "snow_block":
+            case "hay_block": case "spawner": case "sculk_shrieker":
+                return -1;
+            default: break;
+        }
         if (Ids.storage(id)) return 3;
         if (Ids.bed(id)) return 3;
         if (Ids.portal(id)) return 5;
         if (Ids.workstation(id)) return 2;
         if (Ids.smelter(id)) return 2;
+        if (id.equals("tnt") || id.equals("cauldron")) return 2;
         if (Ids.sign(id)) return 1;
         if (Ids.redstone(id)) return 1;
+        if (id.endsWith("rail") || id.equals("ladder") || id.equals("scaffolding")) return 1;
+        if (id.equals("iron_door") || id.equals("iron_trapdoor") || id.equals("bookshelf") || id.equals("lectern")) return 1;
         if (Ids.glass(id) || Ids.concrete(id) || Ids.wool(id) || Ids.building(id)) return 1;
         return 0;
     }
@@ -87,12 +96,20 @@ public final class Analyzers {
 
         Finder.Hit hit(int cx, int cz, int score) {
             if (!any || score <= 0) return null;
-            return new Finder.Hit(cx, cz, score, x1, y1, z1, x2, y2, z2);
+            return new Finder.Hit(cx, cz, score, x1, y1, z1, x2, y2, z2, x1, y1, z1, x2, y2, z2, "");
+        }
+
+        /** The whole chunk column is the drawn area; these bounds are the suspicious core. */
+        Finder.Hit column(int cx, int cz, int score, int minY, int maxY, String info) {
+            if (!any || score <= 0) return null;
+            return new Finder.Hit(cx, cz, score, cx << 4, minY, cz << 4, (cx << 4) + 15, maxY, (cz << 4) + 15,
+                x1, y1, z1, x2, y2, z2, info);
         }
     }
 
     private static int scanBlocks(ClientLevel level, ChunkAccess chunk, int cx, int cz,
-                                  BlockCache cache, Map<String, Integer> counts, Bounds bounds) {
+                                  BlockCache cache, Map<String, Integer> counts, Bounds bounds,
+                                  int[] surf, boolean deepOnly) {
         LevelChunkSection[] sections = chunk.getSections();
         int bottomSection = level.dimensionType().minY() >> 4;
         int startX = cx << 4;
@@ -102,7 +119,7 @@ public final class Analyzers {
         for (int i = 0; i < sections.length; i++) {
             LevelChunkSection section = sections[i];
             if (section == null || section.hasOnlyAir()) continue;
-            if (!section.maybeHas(s -> !s.isAir() && cache.get(s).weight() > 0)) continue;
+            if (!section.maybeHas(s -> !s.isAir() && cache.get(s).weight() != 0)) continue;
 
             int baseY = (bottomSection + i) << 4;
             for (int x = 0; x < 16; x++) {
@@ -111,10 +128,22 @@ public final class Analyzers {
                         BlockState state = section.getBlockState(x, y, z);
                         if (state.isAir()) continue;
                         BlockCache.Info info = cache.get(state);
-                        if (info.weight() <= 0) continue;
-                        total += info.weight();
+                        int w = info.weight();
+                        if (w == 0) continue;
+                        int wy = baseY + y;
+                        if (w > 0 && surf != null) {
+                            int depth = surf[x * 16 + z] - wy;
+                            if (depth < 6) {
+                                if (deepOnly) continue;   // surface build: ignored in underground mode
+                            } else {
+                                w *= 2;                   // underground counts double
+                            }
+                        }
                         counts.merge(info.id(), 1, Integer::sum);
-                        bounds.add(startX + x, baseY + y, startZ + z);
+                        if (w > 0) {
+                            total += w;
+                            bounds.add(startX + x, wy, startZ + z);
+                        }
                     }
                 }
             }
@@ -123,6 +152,7 @@ public final class Analyzers {
     }
 
     private static boolean air(LevelChunkSection[] sections, int minY, int x, int y, int z) {
+        if (x < 0 || x > 15 || z < 0 || z > 15) return false; // outside this chunk counts as solid
         int idx = (y - minY) >> 4;
         if (idx < 0 || idx >= sections.length) return false;
         LevelChunkSection s = sections[idx];
@@ -180,36 +210,140 @@ public final class Analyzers {
         return (level, chunk, cx, cz) -> {
             Map<String, Integer> counts = new HashMap<>();
             Bounds bounds = new Bounds();
-            int total = scanBlocks(level, chunk, cx, cz, cache, counts, bounds);
+            int total = scanBlocks(level, chunk, cx, cz, cache, counts, bounds, null, false);
             if (counts.isEmpty()) return null;
             int score = bonus == null ? total : bonus.apply(total, counts);
             return bounds.hit(cx, cz, score);
         };
     }
 
+    private static int shafts(ClientLevel level, ChunkAccess chunk, int cx, int cz, Bounds bounds) {
+        LevelChunkSection[] sections = chunk.getSections();
+        int minY = level.dimensionType().minY();
+        int maxY = Math.min(minY + level.dimensionType().height() - 2, 120);
+        int startX = cx << 4, startZ = cz << 4;
+        int found = 0;
+        for (int x = 1; x <= 14; x++) {
+            for (int z = 1; z <= 14; z++) {
+                int run = 0;
+                for (int y = minY + 1; y <= maxY; y++) {
+                    boolean shaft = y < maxY && air(sections, minY, x, y, z)
+                        && !air(sections, minY, x - 1, y, z) && !air(sections, minY, x + 1, y, z)
+                        && !air(sections, minY, x, y, z - 1) && !air(sections, minY, x, y, z + 1);
+                    if (shaft) {
+                        run++;
+                    } else {
+                        if (run >= 10) {
+                            found++;
+                            bounds.add(startX + x, y - run, startZ + z);
+                            bounds.add(startX + x, y - 1, startZ + z);
+                        }
+                        run = 0;
+                    }
+                    if (found >= 4) return found;
+                }
+            }
+        }
+        return found;
+    }
+
+    private static boolean stepOk(LevelChunkSection[] s, int minY, int x, int y, int z, int dx) {
+        if (!air(s, minY, x, y, z) || !air(s, minY, x, y + 1, z)) return false;
+        if (air(s, minY, x, y - 1, z) || air(s, minY, x, y + 2, z)) return false;
+        if (dx != 0) return !air(s, minY, x, y, z - 1) && !air(s, minY, x, y, z + 1);
+        return !air(s, minY, x - 1, y, z) && !air(s, minY, x + 1, y, z);
+    }
+
+    /** Player-dug staircases: six or more perfectly stepped 1x2 passages in a row. */
+    private static int stairs(ClientLevel level, ChunkAccess chunk, int cx, int cz, Bounds bounds) {
+        LevelChunkSection[] sections = chunk.getSections();
+        int minY = level.dimensionType().minY();
+        int maxY = Math.min(minY + level.dimensionType().height() - 3, 90);
+        int startX = cx << 4, startZ = cz << 4;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int found = 0;
+
+        for (int y = minY + 8; y < maxY; y++) {
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    if (!air(sections, minY, x, y, z)) continue;
+                    for (int[] d : dirs) {
+                        int steps = 0;
+                        while (steps < 7 && stepOk(sections, minY, x + d[0] * steps, y - steps, z + d[1] * steps, d[0])) steps++;
+                        if (steps >= 6) {
+                            found++;
+                            for (int i = 0; i < steps; i++) bounds.add(startX + x + d[0] * i, y - i, startZ + z + d[1] * i);
+                            if (found >= 2) return found;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    private static String add(String why, String what) {
+        return why.isEmpty() ? what : why + ", " + what;
+    }
+
     /**
-     * Better sus-chunk detector: player-made block mix, variety bonuses, a bonus for perfectly
-     * straight 1x2 tunnels (strip mines / highways), and a penalty for village-looking chunks.
+     * Sus-chunk detector v2. Scans underground (where bases are): player-made blocks count double down
+     * there, and surface builds can be ignored (setting). It also scores straight 1x2 tunnels, vertical
+     * 1x1 shafts and stairways, and recognises villages, strongholds, mineshafts, dungeons and igloos
+     * so they do not flag. The whole chunk column is highlighted; the suspicious part is the core.
      */
     public static Analyzer sus() {
         BlockCache cache = new BlockCache(Analyzers::susWeight);
         return (level, chunk, cx, cz) -> {
+            SnipConfig cfg = SnipClient.config;
+            int[] surf = null;
+            if (level.dimension() == Level.OVERWORLD) {
+                surf = new int[256];
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) surf[x * 16 + z] = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
+                }
+            }
             Map<String, Integer> counts = new HashMap<>();
             Bounds bounds = new Bounds();
-            int total = scanBlocks(level, chunk, cx, cz, cache, counts, bounds);
+            int total = scanBlocks(level, chunk, cx, cz, cache, counts, bounds, surf, cfg != null && cfg.susDeepOnly);
             int tunnels = tunnels(level, chunk, cx, cz, bounds);
-            if (counts.isEmpty() && tunnels == 0) return null;
+            int shafts = shafts(level, chunk, cx, cz, bounds);
+            int stairs = stairs(level, chunk, cx, cz, bounds);
+            if (total <= 0 && tunnels == 0 && shafts == 0 && stairs == 0) return null;
 
-            int score = total + Math.min(tunnels, 3) * 15;
-            boolean hasStorage = false, hasLiving = false;
+            int score = total;
+            String why = "";
+            boolean hasStorage = false, hasLiving = false, hasBed = false;
+            int distinct = 0;
             for (String id : counts.keySet()) {
+                if (susWeight(id) > 0) distinct++;
                 if (Ids.storage(id)) hasStorage = true;
+                if (Ids.bed(id)) hasBed = true;
                 if (Ids.bed(id) || Ids.workstation(id) || Ids.smelter(id)) hasLiving = true;
             }
+            if (hasStorage) why = add(why, "storage");
+            if (hasLiving) why = add(why, "living area");
             if (hasStorage && hasLiving) score += 10;
-            if (counts.size() >= 5) score += 10;
-            if (counts.containsKey("bell")) score /= 3; // villages
-            return bounds.hit(cx, cz, score);
+            if (distinct >= 5) { score += 10; why = add(why, "variety"); }
+            if (tunnels > 0) { score += Math.min(tunnels, 3) * 15; why = add(why, tunnels + (tunnels == 1 ? " tunnel" : " tunnels")); }
+            if (shafts > 0) { score += Math.min(shafts, 3) * 12; why = add(why, shafts + (shafts == 1 ? " shaft" : " shafts")); }
+            if (stairs > 0) { score += Math.min(stairs, 2) * 15; why = add(why, "stairway"); }
+
+            // natural structures that look lived-in
+            int rails = counts.getOrDefault("rail", 0) + counts.getOrDefault("powered_rail", 0)
+                + counts.getOrDefault("detector_rail", 0) + counts.getOrDefault("activator_rail", 0);
+            int chests = counts.getOrDefault("chest", 0);
+            if (counts.containsKey("bell")) { score /= 3; why = add(why, "village?"); }
+            else if (counts.getOrDefault("hay_block", 0) >= 6) { score /= 2; why = add(why, "village farm?"); }
+            if (counts.containsKey("end_portal_frame")) { score /= 6; why = add(why, "stronghold?"); }
+            if (counts.containsKey("cobweb")) { score -= rails * 2; why = add(why, "mineshaft?"); }
+            if (counts.containsKey("spawner")) { score -= chests * 3; why = add(why, "dungeon?"); }
+            if (counts.getOrDefault("snow_block", 0) >= 10 && hasBed) { score /= 4; why = add(why, "igloo?"); }
+
+            int minY = level.dimensionType().minY();
+            int maxY = minY + level.dimensionType().height() - 1;
+            return bounds.column(cx, cz, score, minY, maxY, why);
         };
     }
 

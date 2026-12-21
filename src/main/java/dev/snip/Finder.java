@@ -20,10 +20,17 @@ import java.util.Set;
  * and exposes the ones at or above the current threshold (so changing the threshold needs no rescan).
  */
 public class Finder {
-    public record Hit(int chunkX, int chunkZ, int score, int x1, int y1, int z1, int x2, int y2, int z2) {
-        public double cx() { return (x1 + x2 + 1) / 2.0; }
-        public double cy() { return (y1 + y2 + 1) / 2.0; }
-        public double cz() { return (z1 + z2 + 1) / 2.0; }
+    /**
+     * area = the box that is drawn; core = the suspicious part (tracers aim at it).
+     * For most finders they are identical. The sus detector draws the whole chunk column as the area.
+     */
+    public record Hit(int chunkX, int chunkZ, int score,
+                      int x1, int y1, int z1, int x2, int y2, int z2,
+                      int cx1, int cy1, int cz1, int cx2, int cy2, int cz2, String info) {
+        public double cx() { return (cx1 + cx2 + 1) / 2.0; }
+        public double cy() { return (cy1 + cy2 + 1) / 2.0; }
+        public double cz() { return (cz1 + cz2 + 1) / 2.0; }
+        public boolean column() { return x1 != cx1 || y1 != cy1 || z1 != cz1 || x2 != cx2 || y2 != cy2 || z2 != cz2; }
     }
 
     public interface Bonus {
@@ -67,6 +74,22 @@ public class Finder {
 
     public List<Hit> shown() { return shown; }
     public int found() { return shown.size(); }
+
+    /** RRGGBB colour for a hit. The sus detector colours by how far above the threshold it is. */
+    public int colorFor(Hit h) {
+        if (id.equals("sus-chunk-detector")) {
+            float ratio = h.score() / (float) Math.max(1, threshold);
+            if (ratio < 1.6f) return 0xFFDC3C;
+            if (ratio < 2.6f) return 0xFF8C1E;
+            return 0xFF3232;
+        }
+        return (r << 16) | (g << 8) | b;
+    }
+
+    /** Forget everything and scan again (bind this to a key). */
+    public void rescan() {
+        clear();
+    }
 
     public void refresh() {
         shown = all.values().stream().filter(h -> h.score() >= threshold).toList();
@@ -151,8 +174,9 @@ public class Finder {
 
             if (hit.score() >= threshold && cfg.chatAlerts) {
                 player.displayClientMessage(Component.literal(String.format(
-                    "[SniP] %s: score %d at %d, %d, %d (chunk %d, %d)",
-                    title, hit.score(), (int) hit.cx(), (int) hit.cy(), (int) hit.cz(), cx, cz)), false);
+                    "[SniP] %s: score %d at %d, %d, %d (chunk %d, %d)%s",
+                    title, hit.score(), (int) hit.cx(), (int) hit.cy(), (int) hit.cz(), cx, cz,
+                    hit.info() == null || hit.info().isEmpty() ? "" : "  [" + hit.info() + "]")), false);
             }
         }
         if (changed) refresh();

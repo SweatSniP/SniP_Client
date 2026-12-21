@@ -25,9 +25,25 @@ public final class Backgrounds {
         int bot = Colors.argb(alpha, Colors.rgb(c.bgR2, c.bgG2, c.bgB2));
         int type = Math.floorMod(c.bgType, NAMES.length);
 
-        if (type == 1) g.fill(x, y, x + w, y + h, top);
-        else g.fillGradient(x, y, x + w, y + h, top, bot);
+        int r = Math.max(0, Math.min(c.radiusWin, Math.min(w, h) / 2));
+        if (type == 1) Shapes.rect(g, x, y, w, h, r, c.cornerStyle, c.cornerMask, top);
+        else Shapes.gradient(g, x, y, w, h, r, c.cornerStyle, c.cornerMask, top, bot);
 
+        if (r <= 0 || c.cornerStyle == 2 || c.cornerMask == 0) {
+            pattern(g, x, y, w, h, c, accent, ms, type);
+            return;
+        }
+        // keep the pattern out of the rounded corners: three non-overlapping bands
+        int[][] bands = {{x + r, y, w - 2 * r, r}, {x, y + r, w, h - 2 * r}, {x + r, y + h - r, w - 2 * r, r}};
+        for (int[] b : bands) {
+            if (b[2] <= 0 || b[3] <= 0) continue;
+            g.enableScissor(b[0], b[1], b[0] + b[2], b[1] + b[3]);
+            pattern(g, x, y, w, h, c, accent, ms, type);
+            g.disableScissor();
+        }
+    }
+
+    private static void pattern(GuiGraphics g, int x, int y, int w, int h, SnipConfig c, int accent, long ms, int type) {
         int s = Math.max(6, c.bgScale);
         double t = ms / 1000.0 * (c.bgSpeed / 4.0);
         int off = (int) (t * 10) % (s * 2);

@@ -51,12 +51,20 @@ public class SnipClient implements ClientModInitializer {
                 Esp.clear();
             }
 
+            Modules.tick(client, config);
+            Emotes.tick(client, config);
+            Cosmetics.tick(client, config);
+            Routes.tick(client, config);
+            if (config.spotifyOn) Spotify.tick(config);
+            Hud.tick(client, config);
             Combat.tick(client, config);
             Builder.tick(client, config);
         });
 
         BoxRenderer.register();
         Crosshair.register();
+        Modules.register();
+        Hud.register();
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
             Identifier.fromNamespaceAndPath("snip", "nearest"), SnipClient::renderHud);

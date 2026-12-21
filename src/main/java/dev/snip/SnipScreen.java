@@ -23,10 +23,12 @@ import java.util.Locale;
  */
 public class SnipScreen extends Screen {
     private static final String[] TABS = {
-        "Finders", "Blocks", "ESP", "Camera", "Crosshair", "Combat", "Builder", "Visuals", "Hotkeys", "Theme", "Presets"
+        "Modules", "Finders", "Blocks", "ESP", "Camera", "Crosshair", "Combat", "Builder", "Visuals", "Extras", "HUD",
+        "Cosmetics", "Textures", "Spotify", "Hotkeys", "Theme", "Presets"
     };
-    private static final int T_FINDERS = 0, T_BLOCKS = 1, T_ESP = 2, T_CAMERA = 3, T_CROSS = 4, T_COMBAT = 5,
-        T_BUILD = 6, T_VISUALS = 7, T_HOTKEYS = 8, T_THEME = 9, T_CONFIG = 10;
+    private static final int T_MODULES = 0, T_FINDERS = 1, T_BLOCKS = 2, T_ESP = 3, T_CAMERA = 4, T_CROSS = 5, T_COMBAT = 6,
+        T_BUILD = 7, T_VISUALS = 8, T_EXTRAS = 9, T_HUD = 10, T_COS = 11, T_TEX = 12, T_SPOT = 13, T_HOTKEYS = 14,
+        T_THEME = 15, T_CONFIG = 16;
 
     private static final int TITLE_H = 34;
     private static final int MIN_W = 420, MIN_H = 260;
@@ -45,7 +47,8 @@ public class SnipScreen extends Screen {
     private static final int[][] PRESET_ACCENTS = {
         {230, 57, 70}, {255, 140, 26}, {46, 196, 182}, {142, 92, 247}, {61, 220, 132}, {78, 168, 255}
     };
-    private static final String[] LOGO_STYLES = {"Italic", "Neon", "Rainbow", "Chrome"};
+    private static final String[] LOGO_STYLES = {"Italic", "Neon", "Rainbow", "Chrome", "Fire", "Ice", "Sunset", "Gold", "Toxic", "Glitch"};
+    private static final String[] LOGO_FONTS = {"Slanted", "Upright", "Wide"};
     private static final String[] ROT_NAMES = {"0", "90", "180", "270"};
 
     private static final int WHITE = 0xFFFFFFFF;
@@ -67,7 +70,7 @@ public class SnipScreen extends Screen {
     private static final List<Win> ORDER = new ArrayList<>(List.of(MAIN, SET)); // last = on top
 
     private static boolean placed;
-    private static int tab = T_FINDERS;
+    private static int tab = T_MODULES;
     private static Finder settingsFinder;
     private static String listening;
     private static String searchText = "";
@@ -259,31 +262,16 @@ public class SnipScreen extends Screen {
         return t + "..";
     }
 
-    private int corner() {
-        return clamp(SnipClient.config.corner, 0, 3);
-    }
-
-    /** Filled rectangle with stepped (rounded) corners. */
+    /** Filled rectangle using the control corner radius, style and corner mask from the theme settings. */
     private void rrect(int x, int y, int w, int h, int color) {
         track(y + h);
-        int r = Math.min(corner(), Math.min(w, h) / 2);
-        if (r <= 0) {
-            g.fill(x, y, x + w, y + h, color);
-            return;
-        }
-        for (int i = 0; i < r; i++) {
-            int inset = r - i;
-            g.fill(x + inset, y + i, x + w - inset, y + i + 1, color);
-            g.fill(x + inset, y + h - 1 - i, x + w - inset, y + h - i, color);
-        }
-        g.fill(x, y + r, x + w, y + h - r, color);
+        SnipConfig c = SnipClient.config;
+        Shapes.rect(g, x, y, w, h, c.radiusCtl, c.cornerStyle, c.cornerMask, color);
     }
 
     private void outline(int x, int y, int w, int h, int color) {
-        g.fill(x, y, x + w, y + 1, color);
-        g.fill(x, y + h - 1, x + w, y + h, color);
-        g.fill(x, y, x + 1, y + h, color);
-        g.fill(x + w - 1, y, x + w, y + h, color);
+        SnipConfig c = SnipClient.config;
+        Shapes.outline(g, x, y, w, h, c.radiusCtl, c.cornerStyle, c.cornerMask, Math.max(1, c.outlineThick), color);
     }
 
     private void sw(int x, int y, boolean on) {
@@ -560,10 +548,11 @@ public class SnipScreen extends Screen {
 
     private void windowFrame(Win w) {
         SnipConfig c = SnipClient.config;
-        g.fill(w.x - 1, w.y - 1, w.x + w.w + 1, w.y + w.h + 1, 0x88000000);
+        Shapes.rect(g, w.x - 1, w.y - 1, w.w + 2, w.h + 2, c.radiusWin + 1, c.cornerStyle, c.cornerMask, 0x88000000);
         Backgrounds.draw(g, w.x, w.y, w.w, w.h, c, acc, now);
-        g.fillGradient(w.x, w.y, w.x + w.w, w.y + w.titleH, a(acc, 0x77), a(acc, 0x10));
-        outline(w.x, w.y, w.w, w.h, a(acc, 0xAA));
+        Shapes.gradient(g, w.x, w.y, w.w, w.titleH, c.radiusWin, c.cornerStyle, c.cornerMask & (Shapes.TL | Shapes.TR),
+            a(acc, 0x77), a(acc, 0x10));
+        Shapes.outline(g, w.x, w.y, w.w, w.h, c.radiusWin, c.cornerStyle, c.cornerMask, Math.max(1, c.outlineThick), a(acc, 0xAA));
 
         int by = w.y + (w.titleH - 14) / 2;
         int closeX = w.x + w.w - 20;
@@ -596,7 +585,7 @@ public class SnipScreen extends Screen {
             int step = Math.max(14, Math.min(22, avail / TABS.length));
             return new int[]{MAIN.x + 8, MAIN.y + TITLE_H + 8 + i * step, 84, step - 2};
         }
-        int per = 6;
+        int per = 7;
         int tw = (MAIN.w - 16 - (per - 1) * 2) / per;
         return new int[]{MAIN.x + 8 + (i % per) * (tw + 2), MAIN.y + TITLE_H + 6 + (i / per) * 22, tw, 20};
     }
@@ -624,7 +613,7 @@ public class SnipScreen extends Screen {
         int snipW = Logo.width("SNIP", ls);
         Logo.draw(g, "SNIP", x + 10, logoY, ls, c1, c2, c.logoStyle, now);
         Logo.draw(g, "CLIENT", x + 10 + snipW + 10, logoY + Logo.height(ls) - Logo.height(small), small, c1, c2, c.logoStyle, now);
-        text("3.1", x + 10 + snipW + 10 + Logo.width("CLIENT", small) + 8, y + TITLE_H - 14, DIM);
+        text("4.0", x + 10 + snipW + 10 + Logo.width("CLIENT", small) + 8, y + TITLE_H - 14, DIM);
 
         if (MAIN.min) return; // minimised: only the title bar
 
@@ -636,7 +625,7 @@ public class SnipScreen extends Screen {
             cw = w - 100 - 18;
         } else {
             cx = x + 10;
-            vy = y + TITLE_H + 8 + 48;
+            vy = y + TITLE_H + 8 + ((TABS.length + 6) / 7) * 22 + 4;
             cw = w - 20 - 8;
         }
         int vh = Math.max(40, y + h - 20 - vy);
@@ -677,7 +666,11 @@ public class SnipScreen extends Screen {
         g.enableScissor(viewX, viewY, viewX + viewW, viewY + viewH);
 
         switch (tab) {
+            case T_MODULES -> tabModules();
             case T_FINDERS -> tabFinders();
+            case T_COS -> tabCosmetics();
+            case T_TEX -> tabTextures();
+            case T_SPOT -> tabSpotify();
             case T_BLOCKS -> tabBlocks(delta);
             case T_ESP -> tabEsp();
             case T_CAMERA -> tabCamera();
@@ -685,6 +678,8 @@ public class SnipScreen extends Screen {
             case T_COMBAT -> tabCombat();
             case T_BUILD -> tabBuilder();
             case T_VISUALS -> tabVisuals();
+            case T_EXTRAS -> tabExtras();
+            case T_HUD -> tabHud();
             case T_HOTKEYS -> tabHotkeys();
             case T_THEME -> tabTheme();
             case T_CONFIG -> tabPresets(delta);
@@ -749,6 +744,25 @@ public class SnipScreen extends Screen {
                 openSettings(f);
             } else if (clk(x, y, cardW, cardH)) {
                 f.enabled = !f.enabled;
+            }
+        }
+        int rows = (Finders.ALL.size() + 1) / 2;
+        int by = cy + rows * (cardH + 6) + 2;
+        int bw = (cw - 2 * 8) / 3;
+        if (button("Refresh sus chunks", cx, by, bw, RH, false, "Forget all sus chunk results and scan again. You can bind a key for this in the Hotkeys tab.")) {
+            for (Finder f : Finders.ALL) {
+                if (f.id.equals("sus-chunk-detector")) f.rescan();
+            }
+        }
+        if (button("Refresh all finders", cx + bw + 8, by, bw, RH, false, "Rescan every finder.")) {
+            Finders.ALL.forEach(Finder::rescan);
+        }
+        SnipConfig cc = SnipClient.config;
+        if (toggleRow("Sus: underground only", cc.susDeepOnly, cx + 2 * (bw + 8), by, bw, RH,
+            "Ignore anything near the surface. Bases are usually underground.")) {
+            cc.susDeepOnly = !cc.susDeepOnly;
+            for (Finder f : Finders.ALL) {
+                if (f.id.equals("sus-chunk-detector")) f.rescan();
             }
         }
     }
@@ -854,8 +868,19 @@ public class SnipScreen extends Screen {
             boolean over = hov(px, py, cell, cell);
             rrect(px, py, cell, cell, sel ? a(acc, 0x88) : (over ? 0x40FFFFFF : 0x1CFFFFFF));
             if (sel) outline(px, py, cell, cell, acc);
-            if (!be.stack().isEmpty()) g.renderItem(be.stack(), px + 4, py + 4);
-            else ctext("?", px + cell / 2, py + 8, LIGHT);
+            if (!be.stack().isEmpty()) {
+                g.renderItem(be.stack(), px + 4, py + 4);
+            } else {
+                // blocks with no item form (water, fire, portals, wall variants...): a swatch in the block's map colour
+                int mc2 = be.block().defaultMapColor().col;
+                int sr = (mc2 >> 16) & 255, sg = (mc2 >> 8) & 255, sb = mc2 & 255;
+                g.fill(px + 4, py + 4, px + cell - 4, py + cell - 4, 0xFF000000 | mc2);
+                g.fill(px + 4, py + 4, px + cell - 4, py + 5, 0x55FFFFFF);
+                g.fill(px + 4, py + cell - 5, px + cell - 4, py + cell - 4, 0x55000000);
+                String ini = be.key().substring(be.key().indexOf(':') + 1, be.key().indexOf(':') + 2).toUpperCase(Locale.ROOT);
+                boolean dark = (sr * 299 + sg * 587 + sb * 114) / 1000 < 128;
+                ctext(ini, px + cell / 2, py + 8, dark ? 0xFFFFFFFF : 0xFF000000);
+            }
             if (over) setTip(be.key());
             if (clk(px, py, cell, cell)) {
                 if (sel) c.blocks.remove(be.key());
@@ -866,6 +891,7 @@ public class SnipScreen extends Screen {
         int sy = gy + rowsN * (cell + 2) + 1;
         text(c.blocks.size() + " selected  |  " + list.size() + " shown  |  "
             + BlockSearch.visible().size() + " found nearby", cx, sy, DIM);
+        if (button("Refresh", cx + cw - 64, sy - 3, 64, RH, false, "Rescan for the selected blocks. Bindable in the Hotkeys tab.")) BlockSearch.clear();
     }
 
     // ----- ESP -----
@@ -991,6 +1017,8 @@ public class SnipScreen extends Screen {
             if (toggleRow("Color on target", c.xhEntity, rx, ry + RS * 2, half, RH, "Change colour when you aim at an entity.")) c.xhEntity = !c.xhEntity;
             d = stepper("Target color", Crosshair.ENTITY_COLOR_NAMES[Math.floorMod(c.xhEntColor, Crosshair.ENTITY_COLOR_NAMES.length)], rx, ry + RS * 3, half, RH, null);
             if (d != 0) c.xhEntColor = Math.floorMod(c.xhEntColor + d, Crosshair.ENTITY_COLOR_NAMES.length);
+            if (toggleRow("Inverted color", c.xhInvert, rx, ry + RS * 4, half, RH,
+                "The crosshair flips the colours behind it, so it is always visible. Ignores color and outline.")) c.xhInvert = !c.xhInvert;
         }
     }
 
@@ -1182,6 +1210,353 @@ public class SnipScreen extends Screen {
         text("Boxes and tracers go through walls. Tracers are drawn to every box that is drawn.", cx + 4, cy + RS * 5 + 8, LIGHT);
     }
 
+
+    // ----- Modules (card grid) -----
+
+    private record Mod(String name, String cat, String tip, java.util.function.BooleanSupplier on, Runnable toggle, int tab) {}
+
+    private static final String[] MOD_CATS = {"All", "Finders", "Visual", "Combat", "HUD", "Utility", "Social"};
+    private int cosPage, texPage;
+
+    private List<Mod> mods() {
+        SnipConfig c = SnipClient.config;
+        Minecraft mc = Minecraft.getInstance();
+        List<Mod> l = new ArrayList<>();
+        for (Finder f : Finders.ALL) l.add(new Mod(f.title, "Finders", f.description, () -> f.enabled, () -> f.enabled = !f.enabled, T_FINDERS));
+        l.add(new Mod("Block Finder", "Finders", "Outline and trace any blocks you pick.", () -> c.blockFinderEnabled, () -> { c.blockFinderEnabled = !c.blockFinderEnabled; BlockSearch.clear(); }, T_BLOCKS));
+        l.add(new Mod("ESP", "Visual", "Outlines for chests, spawners, beds and more.", () -> c.espEnabled, () -> c.espEnabled = !c.espEnabled, T_ESP));
+        l.add(new Mod("Tracers", "Visual", "Lines to every box that is drawn.", () -> c.tracers, () -> c.tracers = !c.tracers, T_VISUALS));
+        l.add(new Mod("Crosshair", "Visual", "Fully custom crosshair.", () -> c.xhEnabled, () -> c.xhEnabled = !c.xhEnabled, T_CROSS));
+        l.add(new Mod("Fullbright", "Visual", "See everything in the dark.", () -> c.fullbright, () -> c.fullbright = !c.fullbright, T_EXTRAS));
+        l.add(new Mod("Freecam", "Utility", "Fly the camera through walls.", Freecam::active, () -> Freecam.toggle(mc), T_CAMERA));
+        l.add(new Mod("Zoom", "Utility", "Hold a key to zoom.", () -> c.zoomEnabled, () -> c.zoomEnabled = !c.zoomEnabled, T_EXTRAS));
+        l.add(new Mod("Death Position", "Utility", "Remember where you died.", () -> c.deathPos, () -> c.deathPos = !c.deathPos, T_EXTRAS));
+        l.add(new Mod("Auto Builder", "Utility", "Builds a shape or schematic.", Builder::running, () -> Builder.setRunning(!Builder.running()), T_BUILD));
+        l.add(new Mod("Route Recorder", "Utility", "Record and replay your path.", Routes::recording, () -> { if (Routes.recording()) Routes.stopRecording(); else Routes.startRecording(mc); }, T_COS));
+        l.add(new Mod("Auto Totem", "Combat", "Keeps a totem in your offhand.", () -> c.autoTotem, () -> c.autoTotem = !c.autoTotem, T_COMBAT));
+        l.add(new Mod("Auto Crystal", "Combat", "Places and breaks crystals.", () -> c.autoCrystal, () -> c.autoCrystal = !c.autoCrystal, T_COMBAT));
+        l.add(new Mod("HUD Widgets", "HUD", "FPS, coordinates, armor and more.", () -> c.hudMaster, () -> c.hudMaster = !c.hudMaster, T_HUD));
+        l.add(new Mod("Minimap", "HUD", "Top-down map of your surroundings.", () -> c.mmOn, () -> c.mmOn = !c.mmOn, T_HUD));
+        l.add(new Mod("Spotify", "Social", "Now playing and controls.", () -> c.spotifyOn, () -> { c.spotifyOn = !c.spotifyOn; Spotify.reload(); }, T_SPOT));
+        l.add(new Mod("Emotes", "Social", "Emote wheel on a hotkey.", () -> c.emotesOn, () -> c.emotesOn = !c.emotesOn, T_COS));
+        l.add(new Mod("Particle Cosmetics", "Social", "Halo, wings, orbs and trails.", () -> c.cosOn, () -> c.cosOn = !c.cosOn, T_COS));
+        return l;
+    }
+
+    private void tabModules() {
+        SnipConfig c = SnipClient.config;
+        c.modCat = subtabs(clamp(c.modCat, 0, MOD_CATS.length - 1), MOD_CATS);
+        String cat = MOD_CATS[c.modCat];
+        int cols = cw >= 460 ? 3 : 2;
+        int gap = 6;
+        int cardW = (cw - gap * (cols - 1)) / cols;
+        int cardH = 50;
+        int n = 0;
+        for (Mod m : mods()) {
+            if (!cat.equals("All") && !m.cat().equals(cat)) continue;
+            int x = cx + (n % cols) * (cardW + gap);
+            int y = cy + 28 + (n / cols) * (cardH + gap);
+            n++;
+            boolean on = m.on().getAsBoolean();
+            boolean over = hov(x, y, cardW, cardH);
+            rrect(x, y, cardW, cardH, over ? 0x30FFFFFF : 0x1CFFFFFF);
+            if (on) g.fill(x + 3, y + 8, x + 5, y + cardH - 8, acc);
+            text(fit(m.name(), cardW - 16), x + 10, y + 6, on ? WHITE : LIGHT);
+            text(fit(m.cat(), cardW - 16), x + 10, y + 18, DIM);
+
+            int bw = 46, bh = 16, by = y + cardH - bh - 6;
+            boolean bo = hov(x + 10, by, bw, bh);
+            rrect(x + 10, by, bw, bh, on ? a(acc, bo ? 0xEE : 0xBB) : (bo ? 0x55FFFFFF : 0x30FFFFFF));
+            ctext(on ? "ON" : "OFF", x + 10 + bw / 2, by + 4, WHITE);
+            int gx = x + cardW - 24, gh = 16;
+            boolean go = hov(gx, by, 18, gh);
+            rrect(gx, by, 18, gh, go ? a(acc, 0x99) : 0x26FFFFFF);
+            g.fill(gx + 4, by + 4, gx + 14, by + 5, WHITE);
+            g.fill(gx + 4, by + 7, gx + 14, by + 8, WHITE);
+            g.fill(gx + 4, by + 10, gx + 14, by + 11, WHITE);
+            if (over) setTip(m.tip() + "  (gear = settings)");
+            if (clk(x + 10, by, bw, bh)) {
+                m.toggle().run();
+            } else if (clk(gx, by, 18, gh)) {
+                tab = m.tab();
+                scroll = 0;
+            }
+        }
+        track(cy + 28 + ((n + cols - 1) / cols) * (cardH + gap));
+    }
+
+    // ----- Cosmetics -----
+
+    private void tabCosmetics() {
+        SnipConfig c = SnipClient.config;
+        cosPage = subtabs(cosPage, "Particles", "Emotes", "Routes");
+        int y0 = cy + 26;
+        int half = colW(2);
+        int lx = colX(0, 2), rx = colX(1, 2);
+        int d;
+        Minecraft mc = Minecraft.getInstance();
+
+        if (cosPage == 0) {
+            if (toggleRow("Particle cosmetics", c.cosOn, lx, y0, half, RH, "Particle effects around you. Only you see them (third person or freecam).")) c.cosOn = !c.cosOn;
+            if (toggleRow("Halo", c.cosHalo, lx, y0 + RS, half, RH, "A ring above your head.")) c.cosHalo = !c.cosHalo;
+            if (toggleRow("Wings", c.cosWings, lx, y0 + RS * 2, half, RH, "Two wings of particles behind you.")) c.cosWings = !c.cosWings;
+            if (toggleRow("Orbiting orbs", c.cosOrbs, lx, y0 + RS * 3, half, RH, "Orbs circling your body.")) c.cosOrbs = !c.cosOrbs;
+            if (toggleRow("Trail", c.cosTrail, lx, y0 + RS * 4, half, RH, "Particles behind your feet while you move.")) c.cosTrail = !c.cosTrail;
+            if (toggleRow("Aura", c.cosAura, lx, y0 + RS * 5, half, RH, "Particles drifting around your body.")) c.cosAura = !c.cosAura;
+            d = stepper("Particle", Cosmetics.PARTICLE_NAMES[Math.floorMod(c.cosParticle, Cosmetics.PARTICLE_NAMES.length)], rx, y0, half, RH, null);
+            if (d != 0) c.cosParticle = Math.floorMod(c.cosParticle + d, Cosmetics.PARTICLE_NAMES.length);
+            d = stepper("Amount", String.valueOf(c.cosDensity), rx, y0 + RS, half, RH, "Particles per effect. Higher costs FPS.");
+            if (d != 0) c.cosDensity = clamp(c.cosDensity + d, 1, 8);
+            d = stepper("Size", String.valueOf(c.cosSize), rx, y0 + RS * 2, half, RH, null);
+            if (d != 0) c.cosSize = clamp(c.cosSize + d, 2, 12);
+            d = stepper("Spin speed", String.valueOf(c.cosSpeed), rx, y0 + RS * 3, half, RH, null);
+            if (d != 0) c.cosSpeed = clamp(c.cosSpeed + d, 1, 12);
+            if (toggleRow("Only in third person", c.cosThirdOnly, rx, y0 + RS * 4, half, RH, "Hide them in first person so they never block your view.")) c.cosThirdOnly = !c.cosThirdOnly;
+            keyLine("Hotkey", "cosmetics", rx, y0 + RS * 5, half);
+            text("Skin and cape changing is not possible from a client-only mod without game hooks.", lx + 4, y0 + RS * 6 + 6, DIM);
+        } else if (cosPage == 1) {
+            if (toggleRow("Emotes", c.emotesOn, lx, y0, half, RH, "Emotes use normal movements, so other players see them.")) c.emotesOn = !c.emotesOn;
+            keyLine("Wheel (hold)", "emotes", lx, y0 + RS, half);
+            text("Hold the wheel key, move toward an emote, let go.", lx + 4, y0 + RS * 2 + 4, LIGHT);
+            header("Try one", lx, y0 + RS * 3);
+            int bw = (half - 4) / 2;
+            for (int i = 0; i < Emotes.NAMES.length; i++) {
+                int bx = lx + (i % 2) * (bw + 4), by = y0 + RS * 3 + 14 + (i / 2) * RS;
+                if (button(Emotes.NAMES[i], bx, by, bw, RH, false, "Play this emote now.")) {
+                    mc.setScreen(null);
+                    Emotes.start(mc, i);
+                }
+            }
+            header("Direct hotkeys", rx, y0);
+            for (int i = 0; i < Emotes.NAMES.length; i++) {
+                int by = y0 + 14 + i * 24;
+                text(Emotes.NAMES[i], rx + 4, by + 6, WHITE);
+                keyButton("emote:" + i, rx + half - 110, by, 110, 20);
+            }
+        } else {
+            if (button(Routes.recording() ? "Stop recording" : "Record route", lx, y0, half, RH, Routes.recording(), "Records where you walk, fly or look.")) {
+                if (Routes.recording()) Routes.stopRecording();
+                else Routes.startRecording(mc);
+            }
+            if (button(Routes.playing() ? "Stop replay" : "Play route", lx, y0 + RS, half, RH, Routes.playing(), "A marker follows the recorded path.")) {
+                if (Routes.playing()) Routes.stopPlaying();
+                else Routes.play();
+            }
+            if (button("Clear route", lx, y0 + RS * 2, half, RH, false, null)) Routes.clear();
+            if (toggleRow("Show route line", c.routeShow, lx, y0 + RS * 3, half, RH, "Boxes along the route, through walls.")) c.routeShow = !c.routeShow;
+            d = stepper("Replay speed", c.routeSpeed + "x", lx, y0 + RS * 4, half, RH, null);
+            if (d != 0) c.routeSpeed = clamp(c.routeSpeed + d, 1, 8);
+            text(fit(Routes.status.isEmpty() ? "Ready" : Routes.status, half), lx + 4, y0 + RS * 5 + 4, LIGHT);
+
+            header("Slots", rx, y0);
+            for (int i = 1; i <= Routes.SLOTS; i++) {
+                int by = y0 + 14 + (i - 1) * RS;
+                int bw = (half - 8) / 2;
+                if (button("Save " + i, rx, by, bw, RH, false, "Save the current route to slot " + i + ".")) Routes.save(i);
+                if (button(Routes.hasSlot(i) ? "Load " + i : "Slot " + i + " empty", rx + bw + 8, by, bw, RH, false, null)) Routes.load(i);
+            }
+            keyLine("Record key", "route:rec", rx, y0 + 14 + RS * 3 + 4, half);
+            keyLine("Play key", "route:play", rx, y0 + 14 + RS * 4 + 4, half);
+            text("This records your path, not the world around it.", rx + 4, y0 + 14 + RS * 5 + 8, DIM);
+        }
+    }
+
+    // ----- Textures -----
+
+    private void tabTextures() {
+        SnipConfig c = SnipClient.config;
+        Minecraft mc = Minecraft.getInstance();
+        int half = colW(2);
+        int lx = colX(0, 2), rx = colX(1, 2);
+        int d;
+
+        header("Effect", lx, cy);
+        d = stepper("Effect", Textures.MODES[Math.floorMod(c.texMode, Textures.MODES.length)], lx, cy + 14, half, RH, "Tint, colorize, grayscale, invert, brighten, darken, solid or rainbow shift.");
+        if (d != 0) c.texMode = Math.floorMod(c.texMode + d, Textures.MODES.length);
+        d = stepper("Red", String.valueOf(c.texR), lx, cy + 14 + RS, half, RH, null);
+        if (d != 0) c.texR = clamp(c.texR + d * 15, 0, 255);
+        d = stepper("Green", String.valueOf(c.texG), lx, cy + 14 + RS * 2, half, RH, null);
+        if (d != 0) c.texG = clamp(c.texG + d * 15, 0, 255);
+        d = stepper("Blue", String.valueOf(c.texB), lx, cy + 14 + RS * 3, half, RH, null);
+        if (d != 0) c.texB = clamp(c.texB + d * 15, 0, 255);
+        d = stepper("Strength", c.texStrength + "%", lx, cy + 14 + RS * 4, half, RH, "How strongly the effect replaces the original colours.");
+        if (d != 0) c.texStrength = clamp(c.texStrength + d * 10, 10, 100);
+        rrect(lx, cy + 14 + RS * 5, half, 14, 0xFF000000 | Colors.rgb(c.texR, c.texG, c.texB));
+
+        text(c.blocks.size() + " blocks picked in the Blocks tab, " + c.texEnts.size() + " entities picked.", lx + 4, cy + 14 + RS * 5 + 22, LIGHT);
+        if (button("Build and apply pack", lx, cy + 14 + RS * 6 + 4, half, RH, true,
+            "Recolours the picked textures into resourcepacks/SniP Custom.zip and switches it on.")) {
+            Textures.status = Textures.build(mc, c);
+        }
+        if (button("Turn pack off", lx, cy + 14 + RS * 7 + 4, (half - 4) / 2, RH, false, null)) Textures.status = Textures.enable(mc, false);
+        if (button("Pick blocks...", lx + (half - 4) / 2 + 4, cy + 14 + RS * 7 + 4, (half - 4) / 2, RH, false, "Go to the Blocks tab to select blocks.")) {
+            tab = T_BLOCKS;
+            scroll = 0;
+        }
+        text(fit(Textures.status.isEmpty() ? "Pack saved to your resourcepacks folder." : Textures.status, half * 2 + 8), lx + 4, cy + 14 + RS * 8 + 8, LIGHT);
+
+        // entity picker
+        List<String> ents = Textures.entities(mc);
+        header("Entities", rx, cy);
+        int rows = 8;
+        int per = rows * 2;
+        int pages = Math.max(1, (ents.size() + per - 1) / per);
+        texPage = clamp(texPage, 0, pages - 1);
+        int cw2 = (half - 4) / 2;
+        for (int i = texPage * per; i < Math.min(ents.size(), texPage * per + per); i++) {
+            String nm = ents.get(i);
+            int idx = i - texPage * per;
+            int x = rx + (idx % 2) * (cw2 + 4), y = cy + 14 + (idx / 2) * 22;
+            boolean sel = c.texEnts.contains(nm);
+            if (button(nm.replace('_', ' '), x, y, cw2, 20, sel, "Click to " + (sel ? "unselect" : "select") + " " + nm)) {
+                if (sel) c.texEnts.remove(nm);
+                else c.texEnts.add(nm);
+            }
+        }
+        int py = cy + 14 + rows * 22 + 2;
+        if (button("<", rx, py, 24, 20, false, null)) texPage = Math.max(0, texPage - 1);
+        ctext((texPage + 1) + "/" + pages, rx + half / 2, py + 6, WHITE);
+        if (button(">", rx + half - 24, py, 24, 20, false, null)) texPage = Math.min(pages - 1, texPage + 1);
+        if (button("Clear entities", rx, py + 24, half, 20, false, null)) c.texEnts.clear();
+    }
+
+    // ----- Spotify -----
+
+    private void tabSpotify() {
+        SnipConfig c = SnipClient.config;
+        int half = colW(2);
+        int lx = colX(0, 2), rx = colX(1, 2);
+        int d;
+
+        if (toggleRow("Spotify", c.spotifyOn, lx, cy, half, RH, "Show what is playing and control it.")) {
+            c.spotifyOn = !c.spotifyOn;
+            Spotify.reload();
+        }
+        rrect(lx, cy + RS, cw, 62, 0xFF1B1D26);
+        text(fit(Spotify.title.isEmpty() ? "Nothing playing" : Spotify.title, cw - 16), lx + 8, cy + RS + 8, WHITE);
+        text(fit(Spotify.artist.isEmpty() ? Spotify.status : Spotify.artist, cw - 16), lx + 8, cy + RS + 21, LIGHT);
+        int barW = cw - 16 - 70;
+        g.fill(lx + 8, cy + RS + 38, lx + 8 + barW, cy + RS + 41, 0xFF3A3D4A);
+        if (Spotify.durationMs > 0) {
+            g.fill(lx + 8, cy + RS + 38, lx + 8 + (int) (barW * Spotify.progressMs / (double) Spotify.durationMs), cy + RS + 41, acc);
+        }
+        text(Spotify.time(Spotify.progressMs) + " / " + Spotify.time(Spotify.durationMs), lx + 8 + barW + 6, cy + RS + 35, DIM);
+        text(fit(Spotify.device.isEmpty() ? "" : "On: " + Spotify.device, cw - 16), lx + 8, cy + RS + 48, DIM);
+
+        int by = cy + RS + 70;
+        int bw = (cw - 16) / 3;
+        if (button("Previous", lx, by, bw, RH, false, null)) Spotify.previous();
+        if (button(Spotify.playing ? "Pause" : "Play", lx + bw + 8, by, bw, RH, true, null)) Spotify.playPause();
+        if (button("Next", lx + (bw + 8) * 2, by, bw, RH, false, null)) Spotify.next();
+
+        d = stepper("Volume", Spotify.volume < 0 ? "?" : Spotify.volume + "%", lx, by + RS, half, RH, "Changes the volume of the Spotify device.");
+        if (d != 0) Spotify.setVolume((Spotify.volume < 0 ? 50 : Spotify.volume) + d * 10);
+        SnipConfig.Widget w = Hud.widget(c, "spotify");
+        if (toggleRow("Show on screen", w.on, rx, by + RS, half, RH, "Adds a now-playing line to your HUD. Move it in the HUD editor.")) w.on = !w.on;
+        d = stepper("Refresh every", c.spotifyPoll + " s", lx, by + RS * 2, half, RH, null);
+        if (d != 0) c.spotifyPoll = clamp(c.spotifyPoll + d, 2, 15);
+        if (button("Reload token file", rx, by + RS * 2, half, RH, false, "Re-read config/snip-spotify.json.")) Spotify.reload();
+
+        keyLine("Play / pause key", "spotify:play", lx, by + RS * 3, half);
+        keyLine("Next key", "spotify:next", rx, by + RS * 3, half);
+        keyLine("Previous key", "spotify:prev", lx, by + RS * 4, half);
+
+        text("Setup: open config/snip-spotify.json and paste a Spotify access token", lx + 4, by + RS * 5 + 4, LIGHT);
+        text("(developer.spotify.com > Web API > Get Token, lasts 1 hour), or fill in", lx + 4, by + RS * 5 + 16, LIGHT);
+        text("client_id, client_secret and refresh_token so it renews itself. Controls need Premium.", lx + 4, by + RS * 5 + 28, LIGHT);
+        text(fit("Status: " + Spotify.status, cw), lx + 4, by + RS * 5 + 44, DIM);
+    }
+
+    // ----- Extras -----
+
+    private void tabExtras() {
+        SnipConfig c = SnipClient.config;
+        int half = colW(2);
+        int lx = colX(0, 2), rx = colX(1, 2);
+        int d;
+
+        header("View", lx, cy);
+        if (toggleRow("Fullbright", c.fullbright, lx, cy + 14, half, RH, "Night vision effect on your client, so everything is bright.")) c.fullbright = !c.fullbright;
+        keyLine("Hotkey", "fullbright", lx, cy + 14 + RS, half);
+
+        header("Zoom (hold the key)", lx, cy + 14 + RS * 2 + 4);
+        int zy = cy + 14 + RS * 2 + 18;
+        if (toggleRow("Zoom enabled", c.zoomEnabled, lx, zy, half, RH, "Hold the zoom key to zoom in.")) c.zoomEnabled = !c.zoomEnabled;
+        d = stepper("Strength", (c.zoomStrength / 10) + "." + (c.zoomStrength % 10) + "x", lx, zy + RS, half, RH, "How far it zooms. Limited by Minecraft's minimum FOV of 30.");
+        if (d != 0) c.zoomStrength = clamp(c.zoomStrength + d * 5, 15, 120);
+        if (toggleRow("Smooth", c.zoomSmooth, lx, zy + RS * 2, half, RH, "Ease in and out instead of snapping.")) c.zoomSmooth = !c.zoomSmooth;
+        keyLine("Zoom key", "zoom", lx, zy + RS * 3, half);
+
+        header("Death position", rx, cy);
+        if (toggleRow("Remember where I died", c.deathPos, rx, cy + 14, half, RH, "Saves your death point.")) c.deathPos = !c.deathPos;
+        if (toggleRow("Tell me in chat", c.deathChat, rx, cy + 14 + RS, half, RH, null)) c.deathChat = !c.deathChat;
+        if (toggleRow("Line to death spot", c.deathTracer, rx, cy + 14 + RS * 2, half, RH, "Tracer and box at the place you died.")) c.deathTracer = !c.deathTracer;
+        if (toggleRow("Show on HUD", c.deathHud, rx, cy + 14 + RS * 3, half, RH, null)) c.deathHud = !c.deathHud;
+        if (toggleRow("Screenshot when I die", c.shotOnDeath, rx, cy + 14 + RS * 4, half, RH, "Saves a screenshot at the moment of death.")) c.shotOnDeath = !c.shotOnDeath;
+        if (c.hasDeath) text(fit("Last: " + (int) c.deathX + ", " + (int) c.deathY + ", " + (int) c.deathZ + " (" + c.deathDim + ")", half), rx + 4, cy + 14 + RS * 5 + 4, LIGHT);
+
+        header("Screenshot", rx, cy + 14 + RS * 6 + 4);
+        if (button("Take screenshot now", rx, cy + 14 + RS * 6 + 18, half, RH, false, "Saved to your screenshots folder like F2.")) {
+            Minecraft.getInstance().setScreen(null);
+            Modules.screenshot(Minecraft.getInstance());
+        }
+        keyLine("Hotkey", "screenshot", rx, cy + 14 + RS * 7 + 18, half);
+
+        int by = cy + 14 + RS * 8 + 24;
+        header("Instant chat commands (no typing, sent at once)", lx, by);
+        String[] cmds = {"rtp", "ah", "friends", "home", "sell"};
+        for (int i = 0; i < cmds.length; i++) {
+            int x = colX(i % 2, 2);
+            int y = by + 14 + (i / 2) * RS;
+            text("/" + cmds[i], x + 4, y + 6, WHITE);
+            keyButton("cmd:" + cmds[i], x + half - 110, y, 110, RH);
+        }
+        int ry = by + 14 + 3 * RS + 6;
+        header("Refresh keys", lx, ry);
+        keyLine("Sus chunks", "refresh:sus", lx, ry + 14, half);
+        keyLine("Block finder", "refresh:blocks", rx, ry + 14, half);
+        keyLine("Everything", "refresh:all", lx, ry + 14 + RS, half);
+    }
+
+    // ----- HUD -----
+
+    private void tabHud() {
+        SnipConfig c = SnipClient.config;
+        int half = colW(2);
+        int lx = colX(0, 2), rx = colX(1, 2);
+        int d;
+
+        if (toggleRow("HUD widgets", c.hudMaster, lx, cy, half, RH, "Master switch for everything below. They only show outside menus.")) c.hudMaster = !c.hudMaster;
+        if (button("Open HUD editor (drag items)", lx, cy + RS, half, RH, true, "Move, resize and recolour items directly on your screen.")) {
+            Minecraft.getInstance().setScreen(new HudEditor());
+        }
+        keyLine("Editor hotkey", "hudedit", lx, cy + RS * 2, half);
+
+        header("Items", lx, cy + RS * 3 + 4);
+        for (int i = 0; i < Hud.IDS.length; i++) {
+            SnipConfig.Widget w = Hud.widget(c, Hud.IDS[i]);
+            int x = colX(i % 2, 2);
+            int y = cy + RS * 3 + 18 + (i / 2) * RS;
+            if (toggleRow(Hud.NAMES[i], w.on, x, y, half, RH, "Click to show or hide. Drag it in the editor.")) w.on = !w.on;
+        }
+
+        int my0 = cy + RS * 3 + 18 + 4 * RS + 6;
+        header("Minimap", lx, my0);
+        if (toggleRow("Minimap", c.mmOn, lx, my0 + 14, half, RH, "Top-down map of the blocks around you.")) c.mmOn = !c.mmOn;
+        d = stepper("Size", c.mmSize + " px", rx, my0 + 14, half, RH, null);
+        if (d != 0) c.mmSize = clamp(c.mmSize + d * 8, 48, 220);
+        d = stepper("Zoom (blocks per dot)", String.valueOf(c.mmZoom), lx, my0 + 14 + RS, half, RH, "Higher shows a larger area.");
+        if (d != 0) c.mmZoom = clamp(c.mmZoom + d, 1, 4);
+        d = stepper("Shape", c.mmShape == 0 ? "Square" : "Circle", rx, my0 + 14 + RS, half, RH, null);
+        if (d != 0) c.mmShape = 1 - c.mmShape;
+        d = stepper("Opacity", c.mmAlpha + "%", lx, my0 + 14 + RS * 2, half, RH, null);
+        if (d != 0) c.mmAlpha = clamp(c.mmAlpha + d * 10, 30, 100);
+        if (toggleRow("Border", c.mmBorder, rx, my0 + 14 + RS * 2, half, RH, null)) c.mmBorder = !c.mmBorder;
+        if (toggleRow("Show finder results", c.mmFinds, lx, my0 + 14 + RS * 3, half, RH, "Dots for sus chunks and other finds.")) c.mmFinds = !c.mmFinds;
+        if (toggleRow("Show other players", c.mmPlayers, rx, my0 + 14 + RS * 3, half, RH, null)) c.mmPlayers = !c.mmPlayers;
+        keyLine("Minimap hotkey", "minimap", lx, my0 + 14 + RS * 4, half);
+    }
+
     // ----- Hotkeys -----
 
     private void tabHotkeys() {
@@ -1203,7 +1578,7 @@ public class SnipScreen extends Screen {
 
     private void tabTheme() {
         SnipConfig c = SnipClient.config;
-        themePage = subtabs(themePage, "Style", "Background", "Layout");
+        themePage = subtabs(themePage, "Style", "Background", "Layout", "Corners");
         int y0 = cy + 26;
         int half = colW(2);
         int lx = colX(0, 2), rx = colX(1, 2);
@@ -1226,12 +1601,14 @@ public class SnipScreen extends Screen {
             int y = y0 + 14 + RS * 4 + 4;
             d = stepper("Window opacity", c.uiAlpha + "%", lx, y, half, RH, "How see-through the windows are.");
             if (d != 0) c.uiAlpha = clamp(c.uiAlpha + d * 5, 40, 100);
-            d = stepper("Corner roundness", String.valueOf(c.corner), lx, y + RS, half, RH, "0 = square corners.");
-            if (d != 0) c.corner = clamp(c.corner + d, 0, 3);
-            d = stepper("Logo style", LOGO_STYLES[Math.floorMod(c.logoStyle, LOGO_STYLES.length)], lx, y + RS * 2, half, RH, "Pixel, neon glow or rainbow.");
+            d = stepper("Outline thickness", c.outlineThick + " px", lx, y + RS, half, RH, "Thickness of window and button outlines.");
+            if (d != 0) c.outlineThick = clamp(c.outlineThick + d, 1, 4);
+            d = stepper("Logo style", LOGO_STYLES[Math.floorMod(c.logoStyle, LOGO_STYLES.length)], lx, y + RS * 2, half, RH, "Italic, neon, rainbow, chrome, fire, ice, sunset, gold, toxic or glitch.");
             if (d != 0) c.logoStyle = Math.floorMod(c.logoStyle + d, LOGO_STYLES.length);
             d = stepper("Logo size", String.valueOf(c.logoScale), lx, y + RS * 3, half, RH, null);
             if (d != 0) c.logoScale = clamp(c.logoScale + d, 1, 3);
+            d = stepper("Logo font", LOGO_FONTS[Math.floorMod(c.logoFont, LOGO_FONTS.length)], lx, y + RS * 4, half, RH, "Slanted, upright or wide lettering.");
+            if (d != 0) c.logoFont = Math.floorMod(c.logoFont + d, LOGO_FONTS.length);
 
             header("Accent color", rx, y0);
             for (int i = 0; i < PRESET_ACCENTS.length; i++) {
@@ -1287,6 +1664,32 @@ public class SnipScreen extends Screen {
             if (d != 0) c.bgG2 = clamp(c.bgG2 + d * 4, 0, 255);
             d = stepper("Blue", String.valueOf(c.bgB2), rx, by + RS * 2, half, RH, null);
             if (d != 0) c.bgB2 = clamp(c.bgB2 + d * 4, 0, 255);
+        } else if (themePage == 3) {
+            header("Corner shape", lx, y0);
+            d = stepper("Window radius", c.radiusWin + " px", lx, y0 + 14, half, RH, "How round the windows are, 0 to 40 pixels.");
+            if (d != 0) c.radiusWin = clamp(c.radiusWin + d * 2, 0, 40);
+            d = stepper("Button radius", c.radiusCtl + " px", lx, y0 + 14 + RS, half, RH, "How round buttons, cards and switches are, 0 to 20 pixels.");
+            if (d != 0) c.radiusCtl = clamp(c.radiusCtl + d, 0, 20);
+            d = stepper("Corner style", Shapes.STYLES[Math.floorMod(c.cornerStyle, Shapes.STYLES.length)], lx, y0 + 14 + RS * 2, half, RH,
+                "Round = smooth curve, Chamfer = cut diagonal, Square = sharp.");
+            if (d != 0) c.cornerStyle = Math.floorMod(c.cornerStyle + d, Shapes.STYLES.length);
+            d = stepper("Outline thickness", c.outlineThick + " px", lx, y0 + 14 + RS * 3, half, RH, null);
+            if (d != 0) c.outlineThick = clamp(c.outlineThick + d, 1, 4);
+            if (button("Reset corners", lx, y0 + 14 + RS * 4, half, RH, false, "Back to the default corners.")) {
+                c.radiusWin = 12; c.radiusCtl = 6; c.cornerStyle = 0; c.cornerMask = 15; c.outlineThick = 1;
+            }
+
+            header("Which corners are rounded", rx, y0);
+            int q = (half - 4) / 2;
+            String[] cn = {"Top left", "Top right", "Bottom left", "Bottom right"};
+            int[] cb = {Shapes.TL, Shapes.TR, Shapes.BL, Shapes.BR};
+            for (int i2 = 0; i2 < 4; i2++) {
+                int bx = rx + (i2 % 2) * (q + 4), by2 = y0 + 14 + (i2 / 2) * RS;
+                if (toggleRow(cn[i2], (c.cornerMask & cb[i2]) != 0, bx, by2, q, RH, "Turn this corner's shaping on or off.")) c.cornerMask ^= cb[i2];
+            }
+            text("Preview", rx + 4, y0 + 14 + RS * 2 + 4, DIM);
+            Shapes.rect(g, rx, y0 + 14 + RS * 2 + 16, half, 52, c.radiusWin, c.cornerStyle, c.cornerMask, a(acc, 0x66));
+            Shapes.outline(g, rx, y0 + 14 + RS * 2 + 16, half, 52, c.radiusWin, c.cornerStyle, c.cornerMask, Math.max(1, c.outlineThick), acc);
         } else {
             d = stepper("Tab layout", c.tabLayout == 0 ? "Left" : "Top", lx, y0, half, RH, "Put the tabs on the left or along the top.");
             if (d != 0) c.tabLayout = c.tabLayout == 0 ? 1 : 0;

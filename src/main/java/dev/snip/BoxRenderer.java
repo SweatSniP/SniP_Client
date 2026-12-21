@@ -73,6 +73,7 @@ public final class BoxRenderer {
         // Per-frame work: hotkeys and the freecam camera.
         Hotkeys.poll(mc, cfg);
         Freecam.frame(mc, cfg);
+        Modules.zoomFrame(mc, cfg);
 
         PoseStack matrices = context.matrices();
         Vec3 cam = context.worldState().cameraRenderState.pos;
@@ -85,12 +86,21 @@ public final class BoxRenderer {
         // finder areas
         for (Finder f : Finders.ALL) {
             if (!f.enabled) continue;
-            float r = f.r / 255f, g = f.g / 255f, b = f.b / 255f;
             int n = 0;
             for (Finder.Hit h : f.shown()) {
                 if (n++ >= cfg.maxDraw) break;
+                int rgb = f.colorFor(h);
+                float r = ((rgb >> 16) & 255) / 255f, g = ((rgb >> 8) & 255) / 255f, b = (rgb & 255) / 255f;
                 if (cfg.showBoxes) {
-                    box(pose, cam, h.x1(), h.y1(), h.z1(), h.x2() + 1, h.y2() + 1, h.z2() + 1, r, g, b, boxA);
+                    if (h.column()) {
+                        // whole chunk column, faint, so it can be seen from high up
+                        box(pose, cam, h.x1(), h.y1(), h.z1(), h.x2() + 1, h.y2() + 1, h.z2() + 1, r, g, b, Math.min(boxA, 0.10f));
+                        // the suspicious part, brighter
+                        box(pose, cam, h.cx1() - 0.01, h.cy1() - 0.01, h.cz1() - 0.01,
+                            h.cx2() + 1.01, h.cy2() + 1.01, h.cz2() + 1.01, r, g, b, Math.max(boxA, 0.35f));
+                    } else {
+                        box(pose, cam, h.x1(), h.y1(), h.z1(), h.x2() + 1, h.y2() + 1, h.z2() + 1, r, g, b, boxA);
+                    }
                 }
                 if (f.tracer) targets.add(new Target(h.cx(), h.cy(), h.cz(), r, g, b));
             }
@@ -131,6 +141,27 @@ public final class BoxRenderer {
                 float r = ((rgb >> 16) & 255) / 255f, g = ((rgb >> 8) & 255) / 255f, b = (rgb & 255) / 255f;
                 box(pose, cam, e.x() + 0.03, e.y() + 0.03, e.z() + 0.03, e.x() + 0.97, e.y() + 0.97, e.z() + 0.97, r, g, b, 0.22f);
             }
+        }
+
+        // recorded route and replay marker
+        if (cfg.routeShow && Routes.current.size() > 1) {
+            int step = Math.max(2, Routes.current.size() / 600);
+            for (int i = 0; i < Routes.current.size(); i += step) {
+                double[] pt = Routes.current.get(i);
+                box(pose, cam, pt[0] - 0.07, pt[1] + 0.05, pt[2] - 0.07, pt[0] + 0.07, pt[1] + 0.19, pt[2] + 0.07, 0.3f, 0.9f, 1f, 0.55f);
+            }
+            double[] mk = Routes.marker();
+            if (mk != null) {
+                box(pose, cam, mk[0] - 0.3, mk[1], mk[2] - 0.3, mk[0] + 0.3, mk[1] + 1.8, mk[2] + 0.3, 1f, 0.9f, 0.2f, 0.4f);
+                targets.add(new Target(mk[0], mk[1] + 0.9, mk[2], 1f, 0.9f, 0.2f));
+            }
+        }
+
+        // where you last died
+        if (cfg.deathTracer && Modules.deathHere(mc, cfg)) {
+            box(pose, cam, cfg.deathX - 0.4, cfg.deathY, cfg.deathZ - 0.4, cfg.deathX + 0.4, cfg.deathY + 1.8, cfg.deathZ + 0.4,
+                1f, 0.25f, 0.25f, 0.35f);
+            targets.add(new Target(cfg.deathX, cfg.deathY + 0.9, cfg.deathZ, 1f, 0.25f, 0.25f));
         }
 
         // tracers to every target that was collected
