@@ -4,62 +4,64 @@ import net.fabricmc.loader.api.FabricLoader;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.stream.Stream;
 
-/** Named configs, stored as files in config/snip-configs/. */
+/** Four preset slots. A preset is the whole config: every setting in the menu, hotkeys, window layout and all. */
 public final class ConfigStore {
     private ConfigStore() {}
 
-    private static Path dir() throws Exception {
-        Path d = FabricLoader.getInstance().getConfigDir().resolve("snip-configs");
+    public static final int SLOTS = 4;
+
+    public record Slot(boolean exists, String name, long modified) {}
+
+    private static Path file(int n) throws Exception {
+        Path d = FabricLoader.getInstance().getConfigDir().resolve("snip-presets");
         Files.createDirectories(d);
-        return d;
+        return d.resolve("slot" + n + ".json");
     }
 
-    private static String clean(String name) {
-        return name.trim().replaceAll("[^A-Za-z0-9 _-]", "");
-    }
-
-    public static List<String> list() {
-        try (Stream<Path> s = Files.list(dir())) {
-            return s.map(p -> p.getFileName().toString())
-                .filter(n -> n.endsWith(".json"))
-                .map(n -> n.substring(0, n.length() - 5))
-                .sorted()
-                .toList();
+    public static Slot info(int n) {
+        try {
+            Path p = file(n);
+            if (!Files.exists(p)) return new Slot(false, "", 0);
+            SnipConfig c = SnipConfig.fromJson(Files.readString(p));
+            String name = (c != null && c.presetName != null && !c.presetName.isBlank()) ? c.presetName : "Preset " + n;
+            return new Slot(true, name, Files.getLastModifiedTime(p).toMillis());
         } catch (Exception e) {
-            return List.of();
+            return new Slot(false, "", 0);
         }
     }
 
-    public static boolean save(String rawName) {
-        String name = clean(rawName);
-        if (name.isEmpty()) return false;
+    public static boolean save(int n, String name) {
         try {
-            Files.writeString(dir().resolve(name + ".json"), SnipConfig.toJson(SnipClient.config));
+            SnipClient.config.presetName = (name == null || name.isBlank()) ? "Preset " + n : name.trim();
+            Files.writeString(file(n), SnipConfig.toJson(SnipClient.config));
             return true;
         } catch (Exception e) {
             return false;
         }
     }
 
-    public static boolean load(String name) {
+    public static boolean load(int n) {
         try {
-            SnipConfig c = SnipConfig.fromJson(Files.readString(dir().resolve(name + ".json")));
+            Path p = file(n);
+            if (!Files.exists(p)) return false;
+            SnipConfig c = SnipConfig.fromJson(Files.readString(p));
             if (c == null) return false;
             SnipClient.config = c;
+            Finders.resetAll();
             Finders.applyConfig(c);
+            Finders.ALL.forEach(Finder::clear);
             BlockSearch.reload(c);
+            SnipScreen.resetPlacement();
             return true;
         } catch (Exception e) {
             return false;
         }
     }
 
-    public static void delete(String name) {
+    public static void delete(int n) {
         try {
-            Files.deleteIfExists(dir().resolve(name + ".json"));
+            Files.deleteIfExists(file(n));
         } catch (Exception ignored) {
         }
     }

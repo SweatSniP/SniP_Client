@@ -23,13 +23,13 @@ import java.util.Locale;
  */
 public class SnipScreen extends Screen {
     private static final String[] TABS = {
-        "Finders", "Blocks", "ESP", "Camera", "Crosshair", "Combat", "Builder", "Visuals", "Hotkeys", "Theme", "Config"
+        "Finders", "Blocks", "ESP", "Camera", "Crosshair", "Combat", "Builder", "Visuals", "Hotkeys", "Theme", "Presets"
     };
     private static final int T_FINDERS = 0, T_BLOCKS = 1, T_ESP = 2, T_CAMERA = 3, T_CROSS = 4, T_COMBAT = 5,
         T_BUILD = 6, T_VISUALS = 7, T_HOTKEYS = 8, T_THEME = 9, T_CONFIG = 10;
 
-    private static final int TITLE_H = 32;
-    private static final int MIN_W = 520, MIN_H = 300;
+    private static final int TITLE_H = 34;
+    private static final int MIN_W = 420, MIN_H = 260;
 
     private static final String[] THEME_NAMES = {"Midnight", "Obsidian", "Ocean", "Violet", "Forest", "Crimson", "Sunset"};
     // background 1 rgb, background 2 rgb, accent rgb
@@ -45,7 +45,7 @@ public class SnipScreen extends Screen {
     private static final int[][] PRESET_ACCENTS = {
         {230, 57, 70}, {255, 140, 26}, {46, 196, 182}, {142, 92, 247}, {61, 220, 132}, {78, 168, 255}
     };
-    private static final String[] LOGO_STYLES = {"Pixel", "Neon", "Rainbow"};
+    private static final String[] LOGO_STYLES = {"Italic", "Neon", "Rainbow", "Chrome"};
     private static final String[] ROT_NAMES = {"0", "90", "180", "270"};
 
     private static final int WHITE = 0xFFFFFFFF;
@@ -56,7 +56,8 @@ public class SnipScreen extends Screen {
 
     private static final class Win {
         int x, y, w, h;
-        boolean open;
+        boolean open, min, max;
+        int sx, sy, sw, sh;   // bounds to go back to after minimise / maximise
         final int titleH;
         Win(int titleH) { this.titleH = titleH; }
     }
@@ -78,6 +79,15 @@ public class SnipScreen extends Screen {
     private static int themePage, xhPage, buildPage, filePage;
     private static List<String> fileList = List.of();
     private static String builderMsg = "";
+    private static int scroll, maxScroll;
+    private static final ConfigStore.Slot[] SLOTS = new ConfigStore.Slot[ConfigStore.SLOTS];
+    private static int confirmSlot = -1;
+    private static long confirmAt;
+    private static String presetMsg = "";
+
+    static void resetPlacement() {
+        placed = false;
+    }
 
     private record BlockEntry(Block block, String key, String lower, ItemStack stack) {}
     private static List<BlockEntry> allBlocks;
@@ -97,6 +107,12 @@ public class SnipScreen extends Screen {
     private long now;
     private int cx, cy, cw, ch;
     private EditBox search, cfgName;
+    private float sc = 1f;
+    private int lw, lh;
+    private boolean clipOn, tracking;
+    private int clipX, clipY, clipW, clipH;
+    private int viewX, viewY, viewW, viewH;
+    private int contentBottom, sbX, sbY, sbH, sbThumbH, gridTop;
 
     public SnipScreen() {
         super(Component.literal("SniP Client"));
@@ -104,21 +120,40 @@ public class SnipScreen extends Screen {
 
     // ---------- setup ----------
 
+    private float computeScale() {
+        SnipConfig c = SnipClient.config;
+        if (c.uiScale > 0) return c.uiScale / 100f;
+        float fit = Math.min(1f, Math.min((width - 8) / 560f, (height - 8) / 330f));
+        return Math.max(0.5f, fit);
+    }
+
+    private static void refreshSlots() {
+        for (int i = 0; i < SLOTS.length; i++) SLOTS[i] = ConfigStore.info(i + 1);
+    }
+
     @Override
     protected void init() {
         SnipConfig c = SnipClient.config;
-        MAIN.w = Math.max(MIN_W, Math.min(c.winW, width - 8));
-        MAIN.h = Math.max(MIN_H, Math.min(c.winH, height - 8));
+        sc = computeScale();
+        lw = Math.round(width / sc);
+        lh = Math.round(height / sc);
+
+        MAIN.min = false;
+        MAIN.max = false;
+        MAIN.w = Math.max(MIN_W, Math.min(c.winW, lw - 8));
+        MAIN.h = Math.max(MIN_H, Math.min(c.winH, lh - 8));
+        SET.min = false;
         SET.w = 250;
         SET.h = 214;
         if (!placed) {
-            MAIN.x = c.winX >= 0 ? c.winX : (width - MAIN.w) / 2;
-            MAIN.y = c.winY >= 0 ? c.winY : (height - MAIN.h) / 2;
-            SET.x = Math.max(0, Math.min(MAIN.x + MAIN.w + 6, width - SET.w - 4));
+            MAIN.x = c.winSaved ? c.winX : (lw - MAIN.w) / 2;
+            MAIN.y = c.winSaved ? c.winY : (lh - MAIN.h) / 2;
+            SET.x = MAIN.x + MAIN.w + 6;
             SET.y = MAIN.y;
             placed = true;
         }
         clampWin(MAIN);
+        if (SET.x + SET.w > lw - 4) SET.x = Math.max(0, lw - SET.w - 4);
         clampWin(SET);
         MAIN.open = true;
 
@@ -132,20 +167,21 @@ public class SnipScreen extends Screen {
         });
         addWidget(search);
 
-        cfgName = new EditBox(font, 0, 0, 200, 16, Component.literal("Config name"));
-        cfgName.setHint(Component.literal("Config name..."));
+        cfgName = new EditBox(font, 0, 0, 200, 16, Component.literal("Preset name"));
+        cfgName.setHint(Component.literal("Preset name..."));
         cfgName.setMaxLength(24);
         cfgName.setValue(cfgNameText);
         cfgName.setResponder(s -> cfgNameText = s);
         addWidget(cfgName);
 
-        cfgList = ConfigStore.list();
+        refreshSlots();
         fileList = Builder.files();
     }
 
+    /** Windows can be dragged partly off-screen like a normal desktop window, but never lost. */
     private void clampWin(Win w) {
-        w.x = Math.max(0, Math.min(w.x, width - w.w));
-        w.y = Math.max(0, Math.min(w.y, height - w.h));
+        w.x = clamp(w.x, 80 - w.w, lw - 80);
+        w.y = clamp(w.y, 0, Math.max(0, lh - w.titleH));
     }
 
     private static void front(Win w) {
@@ -181,16 +217,25 @@ public class SnipScreen extends Screen {
         return px >= x && px < x + w && py >= y && py < y + h;
     }
 
+    private boolean clippedOut(int px, int py) {
+        return clipOn && !in(px, py, clipX, clipY, clipW, clipH);
+    }
+
     private boolean hov(int x, int y, int w, int h) {
-        return cur != null && cur == hoverWin && in(mx, my, x, y, w, h);
+        return cur != null && cur == hoverWin && in(mx, my, x, y, w, h) && !clippedOut(mx, my);
     }
 
     private boolean clk(int x, int y, int w, int h) {
-        return lClick && cur != null && cur == clickWin && in(evX, evY, x, y, w, h);
+        return lClick && cur != null && cur == clickWin && in(evX, evY, x, y, w, h) && !clippedOut(evX, evY);
     }
 
     private boolean rclk(int x, int y, int w, int h) {
-        return rClick && cur != null && cur == clickWin && in(evX, evY, x, y, w, h);
+        return rClick && cur != null && cur == clickWin && in(evX, evY, x, y, w, h) && !clippedOut(evX, evY);
+    }
+
+    /** Remember how far down the tab content reaches, so it can be scrolled. */
+    private void track(int bottom) {
+        if (tracking && bottom > contentBottom) contentBottom = bottom;
     }
 
     private void setTip(String t) {
@@ -198,10 +243,12 @@ public class SnipScreen extends Screen {
     }
 
     private void text(String s, int x, int y, int color) {
+        track(y + 9);
         g.drawString(font, s, x, y, color);
     }
 
     private void ctext(String s, int centerX, int y, int color) {
+        track(y + 9);
         g.drawCenteredString(font, Component.literal(s), centerX, y, color);
     }
 
@@ -218,6 +265,7 @@ public class SnipScreen extends Screen {
 
     /** Filled rectangle with stepped (rounded) corners. */
     private void rrect(int x, int y, int w, int h, int color) {
+        track(y + h);
         int r = Math.min(corner(), Math.min(w, h) / 2);
         if (r <= 0) {
             g.fill(x, y, x + w, y + h, color);
@@ -313,9 +361,58 @@ public class SnipScreen extends Screen {
 
     // ---------- input events ----------
 
+    private boolean boxHit(EditBox b, int x, int y) {
+        return b.visible && in(x, y, viewX, viewY, viewW, viewH)
+            && in(x, y, b.getX(), b.getY(), b.getWidth(), b.getHeight());
+    }
+
+    private void scrollTo(int y) {
+        if (maxScroll <= 0 || sbH <= sbThumbH) return;
+        float t = (y - sbY - sbThumbH / 2f) / (float) (sbH - sbThumbH);
+        scroll = clamp(Math.round(t * maxScroll), 0, maxScroll);
+    }
+
+    private void toggleMin(Win w) {
+        if (w.max) return;
+        if (w.min) {
+            w.h = w.sh;
+            w.min = false;
+        } else {
+            w.sh = w.h;
+            w.h = w.titleH;
+            w.min = true;
+        }
+        clampWin(w);
+    }
+
+    private void toggleMax(Win w) {
+        if (w.min) {
+            w.h = w.sh;
+            w.min = false;
+        }
+        if (w.max) {
+            w.x = w.sx;
+            w.y = w.sy;
+            w.w = w.sw;
+            w.h = w.sh;
+            w.max = false;
+            clampWin(w);
+        } else {
+            w.sx = w.x;
+            w.sy = w.y;
+            w.sw = w.w;
+            w.sh = w.h;
+            w.x = 0;
+            w.y = 0;
+            w.w = lw;
+            w.h = lh;
+            w.max = true;
+        }
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        int x = (int) event.x(), y = (int) event.y();
+        int x = (int) (event.x() / sc), y = (int) (event.y() / sc);
         evPending = true;
         evButton = event.button();
         evX = x;
@@ -326,36 +423,55 @@ public class SnipScreen extends Screen {
         if (w != null) {
             front(w);
             if (evButton == 0) {
-                if (w == MAIN && in(x, y, w.x + w.w - 14, w.y + w.h - 14, 14, 14)) {
+                boolean grip = w == MAIN && !w.min && !w.max && in(x, y, w.x + w.w - 14, w.y + w.h - 14, 14, 14);
+                boolean bar = w == MAIN && !w.min && maxScroll > 0 && in(x, y, sbX - 2, sbY, 10, sbH);
+                int reserved = w == MAIN ? 62 : 24;
+                if (grip) {
                     dragWin = w;
                     dragMode = 2;
                     dragDX = w.x + w.w - x;
                     dragDY = w.y + w.h - y;
-                } else if (in(x, y, w.x, w.y, w.w - 24, w.titleH)) {
+                } else if (bar) {
                     dragWin = w;
-                    dragMode = 1;
-                    dragDX = x - w.x;
-                    dragDY = y - w.y;
+                    dragMode = 3;
+                    scrollTo(y);
+                } else if (in(x, y, w.x, w.y, w.w - reserved, w.titleH)) {
+                    if (doubleClick && w == MAIN) {
+                        toggleMax(w);
+                    } else if (!w.max) {
+                        dragWin = w;
+                        dragMode = 1;
+                        dragDX = x - w.x;
+                        dragDY = y - w.y;
+                    }
                 }
             }
         }
-        return super.mouseClicked(event, doubleClick);
+
+        // The windows are drawn scaled, so the text boxes are focused by hand.
+        if (evButton == 0) {
+            boolean onSearch = boxHit(search, x, y), onName = boxHit(cfgName, x, y);
+            setFocused(onSearch ? search : (onName ? cfgName : null));
+        }
+        return true;
     }
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (dragWin != null) {
-            int x = (int) event.x(), y = (int) event.y();
+            int x = (int) (event.x() / sc), y = (int) (event.y() / sc);
             if (dragMode == 1) {
                 dragWin.x = x - dragDX;
                 dragWin.y = y - dragDY;
                 clampWin(dragWin);
             } else if (dragMode == 2) {
                 SnipConfig c = SnipClient.config;
-                dragWin.w = clamp(x + dragDX - dragWin.x, MIN_W, Math.max(MIN_W, width - dragWin.x));
-                dragWin.h = clamp(y + dragDY - dragWin.y, MIN_H, Math.max(MIN_H, height - dragWin.y));
+                dragWin.w = clamp(x + dragDX - dragWin.x, MIN_W, 2000);
+                dragWin.h = clamp(y + dragDY - dragWin.y, MIN_H, 2000);
                 c.winW = dragWin.w;
                 c.winH = dragWin.h;
+            } else if (dragMode == 3) {
+                scrollTo(y);
             }
             return true;
         }
@@ -370,8 +486,13 @@ public class SnipScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (tab == T_BLOCKS && MAIN.open && in((int) mouseX, (int) mouseY, MAIN.x, MAIN.y, MAIN.w, MAIN.h)) {
-            blockPage = clamp(blockPage - (int) Math.signum(scrollY), 0, Math.max(0, blockPages - 1));
+        int x = (int) (mouseX / sc), y = (int) (mouseY / sc);
+        if (MAIN.open && !MAIN.min && topAt(x, y) == MAIN) {
+            if (tab == T_BLOCKS && gridTop > 0 && y >= gridTop) {
+                blockPage = clamp(blockPage - (int) Math.signum(scrollY), 0, Math.max(0, blockPages - 1));
+            } else {
+                scroll = clamp(scroll - (int) Math.signum(scrollY) * 24, 0, maxScroll);
+            }
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -391,13 +512,28 @@ public class SnipScreen extends Screen {
     // ---------- frame ----------
 
     @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // Default: no blur or dimming, so the game stays visible behind the windows.
+        if (SnipClient.config.blurBg) super.renderBackground(graphics, mouseX, mouseY, partialTick);
+    }
+
+    @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float delta) {
         super.render(gg, mouseX, mouseY, delta);
         this.g = gg;
-        this.mx = mouseX;
-        this.my = mouseY;
-        this.now = System.currentTimeMillis();
         SnipConfig c = SnipClient.config;
+
+        float newSc = computeScale();
+        if (newSc != sc) {
+            sc = newSc;
+            lw = Math.round(width / sc);
+            lh = Math.round(height / sc);
+            clampWin(MAIN);
+            clampWin(SET);
+        }
+        this.mx = (int) (mouseX / sc);
+        this.my = (int) (mouseY / sc);
+        this.now = System.currentTimeMillis();
 
         lClick = evPending && evButton == 0;
         rClick = evPending && evButton == 1;
@@ -409,11 +545,14 @@ public class SnipScreen extends Screen {
         cfgName.visible = false;
         cfgName.active = false;
 
+        g.pose().pushMatrix();
+        g.pose().scale(sc, sc);
         for (Win w : new ArrayList<>(ORDER)) {
             if (!w.open) continue;
             if (w == MAIN) drawMain(delta);
             else drawSettings();
         }
+        g.pose().popMatrix();
 
         evPending = false;
         clickWin = null;
@@ -426,12 +565,22 @@ public class SnipScreen extends Screen {
         g.fillGradient(w.x, w.y, w.x + w.w, w.y + w.titleH, a(acc, 0x77), a(acc, 0x10));
         outline(w.x, w.y, w.w, w.h, a(acc, 0xAA));
 
-        int bx = w.x + w.w - 20, by = w.y + (w.titleH - 14) / 2;
-        boolean ch2 = hov(bx, by, 14, 14);
-        text("x", bx + 4, by + 3, ch2 ? 0xFFFF5555 : DIM);
-        if (clk(bx, by, 14, 14)) {
+        int by = w.y + (w.titleH - 14) / 2;
+        int closeX = w.x + w.w - 20;
+        boolean over = hov(closeX, by, 14, 14);
+        text("x", closeX + 4, by + 3, over ? 0xFFFF5555 : DIM);
+        if (clk(closeX, by, 14, 14)) {
             if (w == MAIN) onClose();
             else w.open = false;
+        }
+
+        if (w == MAIN) {
+            int maxX = closeX - 18, minX = closeX - 36;
+            boolean mo = hov(maxX, by, 14, 14), no = hov(minX, by, 14, 14);
+            outline(maxX + 3, by + 3, 8, 8, mo ? WHITE : DIM);
+            g.fill(minX + 3, by + 9, minX + 11, by + 11, no ? WHITE : DIM);
+            if (clk(maxX, by, 14, 14)) toggleMax(w);
+            if (clk(minX, by, 14, 14)) toggleMin(w);
         }
     }
 
@@ -443,7 +592,9 @@ public class SnipScreen extends Screen {
 
     private int[] tabRect(int i) {
         if (SnipClient.config.tabLayout == 0) {
-            return new int[]{MAIN.x + 8, MAIN.y + TITLE_H + 8 + i * 22, 84, 20};
+            int avail = MAIN.h - TITLE_H - 8 - 24;
+            int step = Math.max(14, Math.min(22, avail / TABS.length));
+            return new int[]{MAIN.x + 8, MAIN.y + TITLE_H + 8 + i * step, 84, step - 2};
         }
         int per = 6;
         int tw = (MAIN.w - 16 - (per - 1) * 2) / per;
@@ -454,32 +605,42 @@ public class SnipScreen extends Screen {
         SnipConfig c = SnipClient.config;
         cur = MAIN;
         tipText = "";
+        if (MAIN.max) {
+            MAIN.x = 0;
+            MAIN.y = 0;
+            MAIN.w = lw;
+            MAIN.h = lh;
+        }
         int x = MAIN.x, y = MAIN.y, w = MAIN.w, h = MAIN.h;
 
         windowFrame(MAIN);
 
         // logo
-        int ls = clamp(c.logoScale, 2, 4);
+        int ls = clamp(c.logoScale, 1, 3);
         int logoY = y + (TITLE_H - Logo.height(ls)) / 2;
         int c1 = Colors.lerp(acc & 0xFFFFFF, 0xFFFFFF, 0.35f);
-        int c2 = Colors.lerp(acc & 0xFFFFFF, 0x000000, 0.35f);
+        int c2 = Colors.lerp(acc & 0xFFFFFF, 0x000000, 0.30f);
+        int small = Math.max(1, ls - 1);
+        int snipW = Logo.width("SNIP", ls);
         Logo.draw(g, "SNIP", x + 10, logoY, ls, c1, c2, c.logoStyle, now);
-        int small = Math.max(1, ls / 2);
-        Logo.draw(g, "CLIENT", x + 10 + Logo.width("SNIP", ls) + 8, logoY + Logo.height(ls) - Logo.height(small),
-            small, c1, c2, c.logoStyle, now);
-        text("3.0", x + w - 48, y + 12, DIM);
+        Logo.draw(g, "CLIENT", x + 10 + snipW + 10, logoY + Logo.height(ls) - Logo.height(small), small, c1, c2, c.logoStyle, now);
+        text("3.1", x + 10 + snipW + 10 + Logo.width("CLIENT", small) + 8, y + TITLE_H - 14, DIM);
+
+        if (MAIN.min) return; // minimised: only the title bar
 
         // layout
+        int vy;
         if (c.tabLayout == 0) {
             cx = x + 100;
-            cy = y + TITLE_H + 8;
-            cw = w - 100 - 10;
+            vy = y + TITLE_H + 8;
+            cw = w - 100 - 18;
         } else {
             cx = x + 10;
-            cy = y + TITLE_H + 8 + 48;
-            cw = w - 20;
+            vy = y + TITLE_H + 8 + 48;
+            cw = w - 20 - 8;
         }
-        ch = y + h - 20 - cy;
+        int vh = Math.max(40, y + h - 20 - vy);
+        ch = vh;
 
         // tabs
         for (int i = 0; i < TABS.length; i++) {
@@ -488,16 +649,32 @@ public class SnipScreen extends Screen {
             boolean over = hov(r[0], r[1], r[2], r[3]);
             rrect(r[0], r[1], r[2], r[3], sel ? a(acc, 0x55) : (over ? 0x28FFFFFF : 0x14FFFFFF));
             if (sel) g.fill(r[0] + 3, r[1] + 3, r[0] + 5, r[1] + r[3] - 3, acc);
-            ctext(TABS[i], r[0] + r[2] / 2, r[1] + 6, sel ? WHITE : LIGHT);
+            ctext(TABS[i], r[0] + r[2] / 2, r[1] + (r[3] - 8) / 2, sel ? WHITE : LIGHT);
             if (clk(r[0], r[1], r[2], r[3]) && tab != i) {
                 tab = i;
+                scroll = 0;
+                maxScroll = 0;
                 listening = null;
-                search.setFocused(false);
-                cfgName.setFocused(false);
-                if (i == T_CONFIG) cfgList = ConfigStore.list();
+                setFocused(null);
+                if (i == T_CONFIG) refreshSlots();
                 if (i == T_BUILD) fileList = Builder.files();
             }
         }
+
+        // scrollable content
+        viewX = cx - 2;
+        viewY = vy;
+        viewW = cw + 4;
+        viewH = vh;
+        cy = vy - scroll;
+        clipOn = true;
+        clipX = viewX;
+        clipY = viewY;
+        clipW = viewW;
+        clipH = viewH;
+        tracking = true;
+        contentBottom = cy;
+        g.enableScissor(viewX, viewY, viewX + viewW, viewY + viewH);
 
         switch (tab) {
             case T_FINDERS -> tabFinders();
@@ -510,8 +687,26 @@ public class SnipScreen extends Screen {
             case T_VISUALS -> tabVisuals();
             case T_HOTKEYS -> tabHotkeys();
             case T_THEME -> tabTheme();
-            case T_CONFIG -> tabConfig(delta);
+            case T_CONFIG -> tabPresets(delta);
             default -> { }
+        }
+
+        g.disableScissor();
+        tracking = false;
+        clipOn = false;
+
+        int contentH = contentBottom - cy + 8;
+        maxScroll = Math.max(0, contentH - vh);
+        if (scroll > maxScroll) scroll = maxScroll;
+        if (maxScroll > 0) {
+            sbX = viewX + viewW + 1;
+            sbY = vy;
+            sbH = vh;
+            sbThumbH = clamp(vh * vh / contentH, 18, vh);
+            int ty = vy + (int) ((long) (vh - sbThumbH) * scroll / maxScroll);
+            g.fill(sbX, sbY, sbX + 5, sbY + sbH, 0x22FFFFFF);
+            boolean hot = hov(sbX - 2, ty, 9, sbThumbH) || (dragMode == 3 && dragWin == MAIN);
+            g.fill(sbX, ty, sbX + 5, ty + sbThumbH, hot ? acc : a(acc, 0xAA));
         }
 
         // resize grip
@@ -522,7 +717,7 @@ public class SnipScreen extends Screen {
             g.fill(x + w - 4, y + h - o - 2, x + w - 2, y + h - o, gripOver ? WHITE : DIM);
         }
 
-        footer(MAIN, "Drag the title bar to move, drag the bottom-right corner to resize.");
+        footer(MAIN, "Drag the title bar to move. Mouse wheel scrolls. Drag the bottom-right corner to resize.");
     }
 
     // ----- Finders -----
@@ -635,6 +830,7 @@ public class SnipScreen extends Screen {
 
         // grid
         int gy = row2 + RS;
+        gridTop = gy;
         int cell = 24;
         int cols = Math.max(1, cw / (cell + 2));
         int rowsN = Math.max(1, (ch - (gy - cy) - 14) / (cell + 2));
@@ -1035,7 +1231,7 @@ public class SnipScreen extends Screen {
             d = stepper("Logo style", LOGO_STYLES[Math.floorMod(c.logoStyle, LOGO_STYLES.length)], lx, y + RS * 2, half, RH, "Pixel, neon glow or rainbow.");
             if (d != 0) c.logoStyle = Math.floorMod(c.logoStyle + d, LOGO_STYLES.length);
             d = stepper("Logo size", String.valueOf(c.logoScale), lx, y + RS * 3, half, RH, null);
-            if (d != 0) c.logoScale = clamp(c.logoScale + d, 2, 4);
+            if (d != 0) c.logoScale = clamp(c.logoScale + d, 1, 3);
 
             header("Accent color", rx, y0);
             for (int i = 0; i < PRESET_ACCENTS.length; i++) {
@@ -1094,77 +1290,120 @@ public class SnipScreen extends Screen {
         } else {
             d = stepper("Tab layout", c.tabLayout == 0 ? "Left" : "Top", lx, y0, half, RH, "Put the tabs on the left or along the top.");
             if (d != 0) c.tabLayout = c.tabLayout == 0 ? 1 : 0;
-            d = stepper("Window width", String.valueOf(MAIN.w), lx, y0 + RS, half, RH, "You can also drag the bottom-right corner.");
+
+            int[] scales = {0, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150};
+            d = stepper("UI scale", c.uiScale == 0 ? "Auto" : c.uiScale + "%", lx, y0 + RS, half, RH,
+                "Auto shrinks the menu to fit your screen. Pick a percentage to set it yourself.");
             if (d != 0) {
-                MAIN.w = clamp(MAIN.w + d * 20, MIN_W, Math.max(MIN_W, width - 8));
+                int idx = 0;
+                for (int i = 0; i < scales.length; i++) if (scales[i] == c.uiScale) idx = i;
+                c.uiScale = scales[clamp(idx + d, 0, scales.length - 1)];
+            }
+            d = stepper("Window width", String.valueOf(MAIN.w), lx, y0 + RS * 2, half, RH, "You can also drag the bottom-right corner.");
+            if (d != 0 && !MAIN.max) {
+                MAIN.w = clamp(MAIN.w + d * 20, MIN_W, 2000);
                 c.winW = MAIN.w;
-                clampWin(MAIN);
             }
-            d = stepper("Window height", String.valueOf(MAIN.h), lx, y0 + RS * 2, half, RH, null);
-            if (d != 0) {
-                MAIN.h = clamp(MAIN.h + d * 20, MIN_H, Math.max(MIN_H, height - 8));
+            d = stepper("Window height", String.valueOf(MAIN.h), lx, y0 + RS * 3, half, RH, null);
+            if (d != 0 && !MAIN.max && !MAIN.min) {
+                MAIN.h = clamp(MAIN.h + d * 20, MIN_H, 2000);
                 c.winH = MAIN.h;
+            }
+            if (toggleRow("Blur game behind", c.blurBg, lx, y0 + RS * 4, half, RH, "Off keeps the game fully visible behind the windows.")) c.blurBg = !c.blurBg;
+
+            if (button("Center window", rx, y0, half, RH, false, "Move the window to the middle of the screen.")) {
+                MAIN.x = (lw - MAIN.w) / 2;
+                MAIN.y = (lh - MAIN.h) / 2;
                 clampWin(MAIN);
             }
-            if (button("Center window", rx, y0, half, RH, false, "Move the window to the middle of the screen.")) {
-                MAIN.x = (width - MAIN.w) / 2;
-                MAIN.y = (height - MAIN.h) / 2;
-            }
-            if (button("Reset appearance", rx, y0 + RS, half, RH, false, "Back to the default look.")) c.resetAppearance();
-            text("Drag the title bar to move a window.", lx + 4, y0 + RS * 3 + 8, LIGHT);
-            text("Drag the bottom-right corner to resize it.", lx + 4, y0 + RS * 3 + 20, LIGHT);
-            text("Right-click a finder card to open its own window.", lx + 4, y0 + RS * 3 + 32, LIGHT);
+            if (button("Maximize / restore", rx, y0 + RS, half, RH, false, "Fill the screen, or go back to the previous size.")) toggleMax(MAIN);
+            if (button("Reset appearance", rx, y0 + RS * 2, half, RH, false, "Back to the default look.")) c.resetAppearance();
+
+            text("Drag the title bar to move a window, even partly off screen.", lx + 4, y0 + RS * 5 + 6, LIGHT);
+            text("Double-click the title bar to maximize. Mouse wheel scrolls.", lx + 4, y0 + RS * 5 + 18, LIGHT);
+            text("Right-click a finder card to open its own window.", lx + 4, y0 + RS * 5 + 30, LIGHT);
         }
     }
 
-    // ----- Config -----
+    // ----- Presets -----
 
-    private void tabConfig(float delta) {
-        text("Save config", cx + 2, cy, WHITE);
+    private void syncWindowToConfig() {
+        SnipConfig c = SnipClient.config;
+        c.winSaved = true;
+        if (!MAIN.max && !MAIN.min) {
+            c.winX = MAIN.x;
+            c.winY = MAIN.y;
+            c.winW = MAIN.w;
+            c.winH = MAIN.h;
+        }
+    }
+
+    private static String fmtTime(long ms) {
+        return new java.text.SimpleDateFormat("MMM d, HH:mm").format(new java.util.Date(ms));
+    }
+
+    private void tabPresets(float delta) {
+        text("Name for the next save (optional)", cx + 2, cy, WHITE);
         cfgName.visible = true;
         cfgName.active = true;
         cfgName.setX(cx);
         cfgName.setY(cy + 14);
-        cfgName.setWidth(cw - 96);
+        cfgName.setWidth(cw);
         cfgName.render(g, mx, my, delta);
-        if (button("Save", cx + cw - 90, cy + 12, 90, 20, true, "Save every setting under this name.")) {
-            String n = cfgName.getValue().trim();
-            if (!n.isEmpty() && ConfigStore.save(n)) {
-                cfgName.setValue("");
-                cfgList = ConfigStore.list();
-            }
-        }
 
-        text("Your configs", cx + 2, cy + 42, WHITE);
-        int perPage = 5;
-        int pages = Math.max(1, (cfgList.size() + perPage - 1) / perPage);
-        cfgPage = clamp(cfgPage, 0, pages - 1);
-        if (pages > 1) {
-            if (button("<", cx + cw - 70, cy + 38, 22, 16, false, null)) cfgPage = Math.max(0, cfgPage - 1);
-            ctext((cfgPage + 1) + "/" + pages, cx + cw - 35, cy + 42, WHITE);
-            if (button(">", cx + cw - 22, cy + 38, 22, 16, false, null)) cfgPage = Math.min(pages - 1, cfgPage + 1);
-        }
+        int half = colW(2);
+        int cardH = 84;
+        for (int i = 0; i < ConfigStore.SLOTS; i++) {
+            int n = i + 1;
+            int x = colX(i % 2, 2);
+            int y = cy + 40 + (i / 2) * (cardH + 8);
+            ConfigStore.Slot slot = SLOTS[i];
+            rrect(x, y, half, cardH, 0x1CFFFFFF);
+            outline(x, y, half, cardH, a(acc, 0x44));
+            text("\u00a7lPreset " + n, x + 8, y + 7, acc);
+            if (slot != null && slot.exists()) {
+                text(fit(slot.name(), half - 16), x + 8, y + 21, WHITE);
+                text("saved " + fmtTime(slot.modified()), x + 8, y + 33, DIM);
+            } else {
+                text("Empty slot", x + 8, y + 21, DIM);
+            }
 
-        int start = cfgPage * perPage;
-        int end = Math.min(cfgList.size(), start + perPage);
-        if (cfgList.isEmpty()) text("No saved configs yet. Type a name above and press Save.", cx + 6, cy + 64, LIGHT);
-        for (int i = start; i < end; i++) {
-            String name = cfgList.get(i);
-            int y = cy + 58 + (i - start) * 28;
-            rrect(cx, y, cw, 24, 0x1CFFFFFF);
-            text(fit(name, cw - 270), cx + 10, y + 8, WHITE);
-            int bx = cx + cw - 258;
-            if (button("Load", bx, y + 3, 76, 18, false, "Replace the current settings with this config.")) {
-                ConfigStore.load(name);
+            int bw = (half - 16 - 8) / 3;
+            int by = y + cardH - 26;
+            if (button("Save", x + 8, by, bw, 20, true, "Save everything in the menu into preset " + n + ".")) {
+                syncWindowToConfig();
+                String nm = cfgName.getValue().trim();
+                if (ConfigStore.save(n, nm)) {
+                    presetMsg = "Saved preset " + n + ".";
+                    cfgName.setValue("");
+                } else {
+                    presetMsg = "Could not save preset " + n + ".";
+                }
+                refreshSlots();
             }
-            if (button("Update", bx + 82, y + 3, 76, 18, false, "Overwrite this config with the current settings.")) {
-                ConfigStore.save(name);
+            if (button("Load", x + 8 + bw + 4, by, bw, 20, false, "Load preset " + n + " (settings, hotkeys, layout, everything).")) {
+                if (ConfigStore.load(n)) {
+                    presetMsg = "Loaded preset " + n + ".";
+                    rebuildWidgets();
+                } else {
+                    presetMsg = "Preset " + n + " is empty.";
+                }
+                return;
             }
-            if (button("Delete", bx + 164, y + 3, 76, 18, false, "Delete this config.")) {
-                ConfigStore.delete(name);
-                cfgList = ConfigStore.list();
+            boolean sure = confirmSlot == n && now - confirmAt < 3000;
+            if (button(sure ? "Sure?" : "Delete", x + 8 + (bw + 4) * 2, by, bw, 20, sure, "Click twice to delete preset " + n + ".")) {
+                if (sure) {
+                    ConfigStore.delete(n);
+                    presetMsg = "Deleted preset " + n + ".";
+                    confirmSlot = -1;
+                    refreshSlots();
+                } else {
+                    confirmSlot = n;
+                    confirmAt = now;
+                }
             }
         }
+        text(fit(presetMsg, cw), cx + 2, cy + 40 + 2 * (cardH + 8) + 2, LIGHT);
     }
 
     // ---------- settings window ----------
@@ -1224,9 +1463,7 @@ public class SnipScreen extends Screen {
 
     @Override
     public void removed() {
-        SnipConfig c = SnipClient.config;
-        c.winX = MAIN.x;
-        c.winY = MAIN.y;
-        c.save();
+        syncWindowToConfig();
+        SnipClient.config.save();
     }
 }

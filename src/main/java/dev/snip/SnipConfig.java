@@ -40,7 +40,11 @@ public class SnipConfig {
     public int logoStyle = 0;      // 0 pixel, 1 neon, 2 rainbow
     public int logoScale = 3;      // 2..4
     public int tabLayout = 0;      // 0 = tabs on the left, 1 = tabs on top
-    public int winX = -1, winY = -1, winW = 560, winH = 330;
+    public boolean winSaved = false;
+    public int winX = 0, winY = 0, winW = 560, winH = 330;
+    public int uiScale = 0;        // 0 = fit the screen automatically, else percent
+    public boolean blurBg = false; // blur the game behind the windows
+    public String presetName = "";
 
     // background
     public int bgType = 0;

@@ -34,6 +34,7 @@ public final class Hotkeys {
         l.add(new Action("autototem", "Auto Totem", KEY_NONE));
         l.add(new Action("autocrystal", "Auto Crystal", KEY_NONE));
         l.add(new Action("builder", "Auto Builder", KEY_NONE));
+        for (int i = 1; i <= ConfigStore.SLOTS; i++) l.add(new Action("preset" + i, "Load preset " + i, KEY_NONE));
         for (Finder f : Finders.ALL) l.add(new Action("finder:" + f.id, f.title, KEY_NONE));
         return l;
     }
@@ -132,7 +133,13 @@ public final class Hotkeys {
                 say(mc, "Auto Builder", Builder.running());
             }
             default -> {
-                if (id.startsWith("finder:")) {
+                if (id.startsWith("preset")) {
+                    int n = id.charAt(6) - '0';
+                    if (mc.player != null) {
+                        boolean ok = ConfigStore.load(n);
+                        mc.player.displayClientMessage(Component.literal("[SniP] " + (ok ? "Loaded preset " + n : "Preset " + n + " is empty")), true);
+                    }
+                } else if (id.startsWith("finder:")) {
                     String fid = id.substring(7);
                     for (Finder f : Finders.ALL) {
                         if (f.id.equals(fid)) {
