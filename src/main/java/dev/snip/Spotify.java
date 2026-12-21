@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -43,6 +45,19 @@ public final class Spotify {
     private static long lastPoll, tokenLoaded, lastProgressStamp;
     private static boolean busy;
 
+    private static String lastWarn = "";
+
+    /** Sets the status and also prints it in chat once, so a long error is never cut off. */
+    private static void warn(String msg) {
+        status = msg;
+        if (msg.equals(lastWarn)) return;
+        lastWarn = msg;
+        Minecraft mc = Minecraft.getInstance();
+        mc.execute(() -> {
+            if (mc.player != null) mc.player.displayClientMessage(Component.literal("[SniP] Spotify: " + msg), false);
+        });
+    }
+
     private static Path file() {
         return FabricLoader.getInstance().getConfigDir().resolve("snip-spotify.json");
     }
@@ -65,7 +80,7 @@ public final class Spotify {
             lastPoll = 0;
             busy = false;
             if (token.isEmpty() && refresh.isEmpty()) status = "Put your token in config/snip-spotify.json";
-            else status = "Reloaded token (" + token.length() + " characters), connecting...";
+            else { status = "Reloaded token (" + token.length() + " characters), connecting..."; lastWarn = ""; }
         } catch (Exception e) {
             status = "Could not read snip-spotify.json";
         }
@@ -107,16 +122,16 @@ public final class Spotify {
             return;
         }
         if (code == 401) {
-            status = "Spotify rejected the token (401): " + reason(resp.body());
+            warn("Spotify rejected the token (401): " + reason(resp.body()) + " | body: " + shorten(resp.body()));
             refreshToken();
             return;
         }
         if (code == 403) {
-            status = "Spotify says no (403): " + reason(resp.body()) + " - the token may lack the playback scopes";
+            warn("Spotify says no (403): " + reason(resp.body()) + " | body: " + shorten(resp.body()));
             return;
         }
         if (code != 200) {
-            status = "Spotify error " + code + ": " + reason(resp.body());
+            warn("Spotify error " + code + ": " + reason(resp.body()) + " | body: " + shorten(resp.body()));
             return;
         }
         try {
@@ -146,6 +161,12 @@ public final class Spotify {
         } catch (Exception e) {
             status = "Could not read Spotify reply";
         }
+    }
+
+    private static String shorten(String b) {
+        if (b == null) return "";
+        b = b.replaceAll("\\s+", " ");
+        return b.length() > 200 ? b.substring(0, 200) : b;
     }
 
     /** Pulls the message out of a Spotify error reply. */
