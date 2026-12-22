@@ -104,15 +104,30 @@ public class SnipConfig {
     public int xhOffX = 0, xhOffY = 0;
     public boolean xhInvert = false;   // colours are inverted against whatever is behind the crosshair
     public boolean xhTop = true, xhBottom = true, xhLeft = true, xhRight = true;
+    // v5 extras: -1 means "same as the main setting"
+    public int xhLenT = -1, xhLenB = -1, xhLenL = -1, xhLenR = -1;
+    public int xhGapX = -1, xhGapY = -1;
+    public int xhThickH = -1, xhThickV = -1;
+    public boolean xhRing = false;
+    public int xhRingRadius = 10, xhRingThick = 1;
+    public boolean xhDotCircle = false, xhDotCustom = false;
+    public int xhDotR = 255, xhDotG = 60, xhDotB = 60;
+    public int xhOutR = 0, xhOutG = 0, xhOutB = 0;
+    public boolean xhShadow = false;
+    public boolean xhPulse = false;
+    public int xhPulseSpeed = 5, xhPulseAmt = 3;
+    public int xhScale = 100, xhRotate = 0;
 
     // sus chunk detector
     public boolean susDeepOnly = false; // ignore anything near the surface, look only underground
 
     // quality of life
+    public int armorHide = 0;          // 0 off, 1 only my armor, 2 everyone
     public boolean fullbright = false;
     public boolean zoomEnabled = true;
     public int zoomStrength = 40;       // tenths: 40 = 4.0x
     public boolean zoomSmooth = true;
+    public boolean zoomSens = true;     // lower mouse sensitivity while zoomed
     public boolean zoomScroll = true;   // mouse wheel changes zoom while zooming
     public boolean deathPos = true;
     public boolean deathChat = true;
@@ -124,8 +139,6 @@ public class SnipConfig {
     public boolean shotOnDeath = false;
 
     // spotify / emotes / cosmetics / routes / textures
-    public boolean spotifyOn = false;
-    public int spotifyPoll = 3;
     public boolean emotesOn = true;
     public boolean cosOn = false, cosHalo = true, cosWings = false, cosOrbs = false, cosTrail = false, cosAura = false;
     public boolean cosThirdOnly = true;
@@ -142,7 +155,11 @@ public class SnipConfig {
     public boolean mmOn = false;
     public int mmX = -1, mmY = 4;       // x = -1 means "top right"
     public int mmSize = 96;
-    public int mmZoom = 1;              // blocks per pixel cell, 1..4
+    public int mmZoom = 1;              // old setting, no longer used
+    public int mmLevel = 4;             // 1 (closest) .. 7, see Minimap.LEVEL_NAMES
+    public int mmMode = 0;              // 0 auto (cave view when underground), 1 surface, 2 cave
+    public int mmRound = 4;             // corner radius of the square map
+    public boolean mmCoords = true;     // coordinates under the map
     public int mmShape = 0;             // 0 square, 1 circle
     public boolean mmBorder = true;
     public int mmAlpha = 90;

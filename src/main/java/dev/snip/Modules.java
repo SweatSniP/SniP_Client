@@ -50,37 +50,98 @@ public final class Modules {
 
     // ---------- zoom ----------
 
-    /** Called every frame. Changes the FOV option while the zoom key is held and puts it back afterwards. */
+    private static int lastSlot = -1;
+    private static double savedSens = -1;
+    private static java.lang.reflect.Field fovField;
+    private static boolean fovReflectFailed;
+
+    /**
+     * Called every frame. While the zoom key is held the mouse wheel changes the zoom (the hotbar slot is put
+     * back every frame, so you do not scroll through your hotbar). The FOV option is changed directly, and put
+     * back when you let go.
+     */
     public static void zoomFrame(Minecraft mc, SnipConfig cfg) {
         boolean want = cfg.zoomEnabled && zoomHeld && mc.player != null && mc.screen == null;
         if (want && !zooming) {
             savedFov = mc.options.fov().get();
+            try { savedSens = mc.options.sensitivity().get(); } catch (Throwable t) { savedSens = -1; }
             zooming = true;
             zoomNow = 1.0;
+            lastSlot = mc.player.getInventory().getSelectedSlot();
         }
         if (!zooming) return;
 
-        double target = want ? Math.max(1.0, cfg.zoomStrength / 10.0) : 1.0;
-        zoomNow = cfg.zoomSmooth ? zoomNow + (target - zoomNow) * 0.35 : target;
+        if (want && cfg.zoomScroll) {
+            int cur = mc.player.getInventory().getSelectedSlot();
+            if (cur != lastSlot) {
+                int delta = ((cur - lastSlot) % 9 + 13) % 9 - 4; // shortest way round the hotbar, -4..4
+                // scrolling up moves to a lower slot in vanilla, and zooms in here
+                int step = Math.max(3, cfg.zoomStrength / 12);
+                cfg.zoomStrength = Math.max(11, Math.min(MAX_ZOOM, cfg.zoomStrength - delta * step));
+                mc.player.getInventory().setSelectedSlot(lastSlot);
+            }
+        } else if (want) {
+            lastSlot = mc.player.getInventory().getSelectedSlot();
+        }
 
-        if (!want && Math.abs(zoomNow - 1.0) < 0.02) {
+        double target = want ? Math.max(1.0, cfg.zoomStrength / 10.0) : 1.0;
+        zoomNow = cfg.zoomSmooth ? zoomNow + (target - zoomNow) * 0.3 : target;
+
+        if (!want && Math.abs(zoomNow - 1.0) < 0.03) {
             restoreFov(mc);
             return;
         }
         int fov = (int) Math.round(savedFov / zoomNow);
-        mc.options.fov().set(Math.max(30, Math.min(110, fov)));
+        setFov(mc, Math.max(4, Math.min(110, fov)));
+        if (cfg.zoomSens && savedSens > 0) {
+            try { mc.options.sensitivity().set(Math.max(0.01, savedSens / Math.sqrt(zoomNow))); } catch (Throwable ignored) { }
+        }
     }
 
-    /** Mouse wheel while zooming changes the zoom strength. Returns true if it was used. */
+    public static final int MAX_ZOOM = 300;
+
+    /** The option normally refuses a field of view under 30, so below that the stored value is written directly. */
+    private static void setFov(Minecraft mc, int fov) {
+        if (fov >= 30 || fovReflectFailed) {
+            mc.options.fov().set(Math.max(30, fov));
+            return;
+        }
+        try {
+            if (fovField == null) {
+                mc.options.fov().set(31);
+                for (java.lang.reflect.Field f : mc.options.fov().getClass().getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType() != Object.class) continue;
+                    f.setAccessible(true);
+                    Object v = f.get(mc.options.fov());
+                    if (v instanceof Integer i && i == 31) { fovField = f; break; }
+                }
+                if (fovField == null) { fovReflectFailed = true; mc.options.fov().set(30); return; }
+            }
+            fovField.set(mc.options.fov(), fov);
+        } catch (Throwable t) {
+            fovReflectFailed = true;
+            mc.options.fov().set(30);
+        }
+    }
+
+    /** Kept for older callers. The wheel is handled in zoomFrame now. */
     public static boolean scroll(SnipConfig cfg, double amount) {
-        if (!zooming || !zoomHeld || !cfg.zoomScroll) return false;
-        cfg.zoomStrength = Math.max(15, Math.min(120, cfg.zoomStrength + (amount > 0 ? 5 : -5)));
-        return true;
+        return false;
     }
 
     private static void restoreFov(Minecraft mc) {
-        if (savedFov > 0 && mc.options != null) mc.options.fov().set(savedFov);
+        try {
+            if (savedFov > 0 && mc.options != null) {
+                if (fovField != null && !fovReflectFailed) {
+                    try { fovField.set(mc.options.fov(), 31); } catch (Throwable ignored) { }
+                }
+                mc.options.fov().set(savedFov);
+            }
+            if (savedSens > 0 && mc.options != null) mc.options.sensitivity().set(savedSens);
+        } catch (Throwable ignored) { }
         savedFov = -1;
+        savedSens = -1;
+        lastSlot = -1;
         zooming = false;
         zoomNow = 1.0;
     }

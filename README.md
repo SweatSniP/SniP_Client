@@ -1,4 +1,4 @@
-# SniP Client 4.0 (Minecraft 1.21.11, Fabric)
+# SniP Client 5.0 (Minecraft 1.21.11, Fabric)
 
 Press **Right Shift** to open the window. Everything is in tabs: Finders, Blocks, ESP, Camera, Crosshair,
 Combat, Builder, Visuals, Extras, HUD, Hotkeys, Theme, Presets.
@@ -19,11 +19,19 @@ Combat, Builder, Visuals, Extras, HUD, Hotkeys, Theme, Presets.
 
 ## Also in 4.0
 - Modules tab: card grid with category pills, big ON/OFF buttons and a gear that opens each module's settings.
-- Spotify panel (Spotify tab, HUD widget, hotkeys). Put a token in config/snip-spotify.json. Controls need Premium.
 - Emote wheel (hold G by default) with 8 emotes done through normal movements, so others see them.
 - Particle cosmetics: halo, wings, orbs, trail, aura (you see them in third person or freecam).
 - Textures tab: recolours the game's own block and entity textures into resourcepacks/SniP Custom.zip and turns it on.
 - Route recorder: record, save (3 slots) and replay your path.
 
 ## Build
-Run the GitHub Actions workflow, or `gradle build`. The jar is `build/libs/snip-client-4.0.0.jar`.
+Run the GitHub Actions workflow, or `gradle build`. The jar is `build/libs/snip-client-5.0.0.jar`.
+
+## New in 5.0
+- Spotify removed.
+- Zoom: hold the zoom key (C by default) and scroll the mouse wheel to zoom in or out. The hotbar does not scroll. Zoom goes past Minecraft's FOV 30 limit.
+- Crosshair: per-arm lengths, separate X/Y gaps, separate horizontal/vertical thickness, rotation, scale, ring, round or colored dot, outline color, shadow, pulse, chevron and star shapes.
+- Minimap: every block is colored from its real texture (4x4 texture grid when zoomed in), biome tints, relief shading, water depth, and an automatic cave view when you are underground.
+- Smooth window corners and resize handle (drawn at real screen-pixel resolution).
+- Logo: 8 fonts, 20 styles.
+- Invisible armor (Extras tab): Off, Only mine, Everyone. Uses two small mixins; if the game's method is not found they are skipped.

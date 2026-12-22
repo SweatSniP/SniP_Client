@@ -34,12 +34,10 @@ public final class Hotkeys {
         l.add(new Action("autototem", "Auto Totem", KEY_NONE));
         l.add(new Action("autocrystal", "Auto Crystal", KEY_NONE));
         l.add(new Action("builder", "Auto Builder", KEY_NONE));
-        l.add(new Action("zoom", "Zoom (hold)", KEY_NONE));
+        l.add(new Action("zoom", "Zoom (hold)", 67));
+        l.add(new Action("armorcycle", "Invisible armor: next mode", KEY_NONE));
         l.add(new Action("emotes", "Emote wheel (hold)", 71));
         for (int i = 0; i < Emotes.NAMES.length; i++) l.add(new Action("emote:" + i, "Emote: " + Emotes.NAMES[i], KEY_NONE));
-        l.add(new Action("spotify:play", "Spotify play / pause", KEY_NONE));
-        l.add(new Action("spotify:next", "Spotify next", KEY_NONE));
-        l.add(new Action("spotify:prev", "Spotify previous", KEY_NONE));
         l.add(new Action("cosmetics", "Particle cosmetics", KEY_NONE));
         l.add(new Action("route:rec", "Route record / stop", KEY_NONE));
         l.add(new Action("route:play", "Route play", KEY_NONE));
@@ -153,9 +151,6 @@ public final class Hotkeys {
             case "emotes" -> {
                 if (cfg.emotesOn) mc.setScreen(new EmoteWheel(cfg.bindOf("emotes")));
             }
-            case "spotify:play" -> Spotify.playPause();
-            case "spotify:next" -> Spotify.next();
-            case "spotify:prev" -> Spotify.previous();
             case "cosmetics" -> {
                 cfg.cosOn = !cfg.cosOn;
                 say(mc, "Cosmetics", cfg.cosOn);
@@ -168,6 +163,10 @@ public final class Hotkeys {
             case "route:play" -> {
                 if (Routes.playing()) Routes.stopPlaying();
                 else Routes.play();
+            }
+            case "armorcycle" -> {
+                cfg.armorHide = (cfg.armorHide + 1) % ArmorHider.MODES.length;
+                mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal("[SniP] Invisible armor: " + ArmorHider.MODES[cfg.armorHide]), true);
             }
             case "fullbright" -> {
                 cfg.fullbright = !cfg.fullbright;

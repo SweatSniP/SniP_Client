@@ -135,8 +135,8 @@ public class HudEditor extends Screen {
             selected = "map";
         });
         btn(g, mx, my, "Size -", x2, y0 + 16, 44, false, () -> c.mmSize = Math.max(48, c.mmSize - 8));
-        btn(g, mx, my, "Size +", x2 + 46, y0 + 16, 44, false, () -> c.mmSize = Math.min(220, c.mmSize + 8));
-        btn(g, mx, my, "Zoom " + c.mmZoom, x2, y0 + 32, 44, false, () -> c.mmZoom = c.mmZoom % 4 + 1);
+        btn(g, mx, my, "Size +", x2 + 46, y0 + 16, 44, false, () -> c.mmSize = Math.min(300, c.mmSize + 8));
+        btn(g, mx, my, "Zoom " + c.mmLevel, x2, y0 + 32, 44, false, () -> c.mmLevel = c.mmLevel % Minimap.LEVELS + 1);
         btn(g, mx, my, c.mmShape == 0 ? "Square" : "Circle", x2 + 46, y0 + 32, 44, false, () -> c.mmShape = 1 - c.mmShape);
         btn(g, mx, my, "Border", x2, y0 + 48, 44, c.mmBorder, () -> c.mmBorder = !c.mmBorder);
         btn(g, mx, my, "Opac " + c.mmAlpha, x2 + 46, y0 + 48, 44, false, () -> c.mmAlpha = c.mmAlpha >= 100 ? 30 : c.mmAlpha + 10);

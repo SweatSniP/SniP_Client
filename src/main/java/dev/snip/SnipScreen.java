@@ -24,11 +24,11 @@ import java.util.Locale;
 public class SnipScreen extends Screen {
     private static final String[] TABS = {
         "Modules", "Finders", "Blocks", "ESP", "Camera", "Crosshair", "Combat", "Builder", "Visuals", "Extras", "HUD",
-        "Cosmetics", "Textures", "Spotify", "Hotkeys", "Theme", "Presets"
+        "Cosmetics", "Textures", "Hotkeys", "Theme", "Presets"
     };
     private static final int T_MODULES = 0, T_FINDERS = 1, T_BLOCKS = 2, T_ESP = 3, T_CAMERA = 4, T_CROSS = 5, T_COMBAT = 6,
-        T_BUILD = 7, T_VISUALS = 8, T_EXTRAS = 9, T_HUD = 10, T_COS = 11, T_TEX = 12, T_SPOT = 13, T_HOTKEYS = 14,
-        T_THEME = 15, T_CONFIG = 16;
+        T_BUILD = 7, T_VISUALS = 8, T_EXTRAS = 9, T_HUD = 10, T_COS = 11, T_TEX = 12, T_HOTKEYS = 13,
+        T_THEME = 14, T_CONFIG = 15;
 
     private static final int TITLE_H = 34;
     private static final int MIN_W = 420, MIN_H = 260;
@@ -47,8 +47,8 @@ public class SnipScreen extends Screen {
     private static final int[][] PRESET_ACCENTS = {
         {230, 57, 70}, {255, 140, 26}, {46, 196, 182}, {142, 92, 247}, {61, 220, 132}, {78, 168, 255}
     };
-    private static final String[] LOGO_STYLES = {"Italic", "Neon", "Rainbow", "Chrome", "Fire", "Ice", "Sunset", "Gold", "Toxic", "Glitch"};
-    private static final String[] LOGO_FONTS = {"Slanted", "Upright", "Wide"};
+    private static final String[] LOGO_STYLES = {"Italic", "Neon", "Rainbow", "Chrome", "Fire", "Ice", "Sunset", "Gold", "Toxic", "Glitch", "Vaporwave", "Lava", "Ocean", "Aurora", "Matrix", "Candy", "Sparkle", "Pulse", "Midnight", "Blood"};
+    private static final String[] LOGO_FONTS = {"Slanted", "Upright", "Wide", "Hollow", "3D", "Dotted", "Scanline", "Bold"};
     private static final String[] ROT_NAMES = {"0", "90", "180", "270"};
 
     private static final int WHITE = 0xFFFFFFFF;
@@ -411,7 +411,7 @@ public class SnipScreen extends Screen {
         if (w != null) {
             front(w);
             if (evButton == 0) {
-                boolean grip = w == MAIN && !w.min && !w.max && in(x, y, w.x + w.w - 14, w.y + w.h - 14, 14, 14);
+                boolean grip = w == MAIN && !w.min && !w.max && in(x, y, w.x + w.w - 20, w.y + w.h - 20, 20, 20);
                 boolean bar = w == MAIN && !w.min && maxScroll > 0 && in(x, y, sbX - 2, sbY, 10, sbH);
                 int reserved = w == MAIN ? 62 : 24;
                 if (grip) {
@@ -535,12 +535,17 @@ public class SnipScreen extends Screen {
 
         g.pose().pushMatrix();
         g.pose().scale(sc, sc);
-        for (Win w : new ArrayList<>(ORDER)) {
-            if (!w.open) continue;
-            if (w == MAIN) drawMain(delta);
-            else drawSettings();
+        Shapes.poseScale = sc;
+        try {
+            for (Win w : new ArrayList<>(ORDER)) {
+                if (!w.open) continue;
+                if (w == MAIN) drawMain(delta);
+                else drawSettings();
+            }
+        } finally {
+            Shapes.poseScale = 1f;
+            g.pose().popMatrix();
         }
-        g.pose().popMatrix();
 
         evPending = false;
         clickWin = null;
@@ -613,7 +618,7 @@ public class SnipScreen extends Screen {
         int snipW = Logo.width("SNIP", ls);
         Logo.draw(g, "SNIP", x + 10, logoY, ls, c1, c2, c.logoStyle, now);
         Logo.draw(g, "CLIENT", x + 10 + snipW + 10, logoY + Logo.height(ls) - Logo.height(small), small, c1, c2, c.logoStyle, now);
-        text("4.0", x + 10 + snipW + 10 + Logo.width("CLIENT", small) + 8, y + TITLE_H - 14, DIM);
+        text("5.0", x + 10 + snipW + 10 + Logo.width("CLIENT", small) + 8, y + TITLE_H - 14, DIM);
 
         if (MAIN.min) return; // minimised: only the title bar
 
@@ -670,7 +675,6 @@ public class SnipScreen extends Screen {
             case T_FINDERS -> tabFinders();
             case T_COS -> tabCosmetics();
             case T_TEX -> tabTextures();
-            case T_SPOT -> tabSpotify();
             case T_BLOCKS -> tabBlocks(delta);
             case T_ESP -> tabEsp();
             case T_CAMERA -> tabCamera();
@@ -705,12 +709,9 @@ public class SnipScreen extends Screen {
         }
 
         // resize grip
-        boolean gripOver = hov(x + w - 14, y + h - 14, 14, 14);
-        for (int i = 0; i < 3; i++) {
-            int o = 3 + i * 3;
-            g.fill(x + w - o - 2, y + h - 4, x + w - o, y + h - 2, gripOver ? WHITE : DIM);
-            g.fill(x + w - 4, y + h - o - 2, x + w - 2, y + h - o, gripOver ? WHITE : DIM);
-        }
+        boolean gripOver = hov(x + w - 20, y + h - 20, 20, 20) || (dragMode == 2 && dragWin == MAIN);
+        int gin = Math.max(4, SnipClient.config.radiusWin / 3 + 3);
+        Shapes.grip(g, x + w - gin, y + h - gin, gripOver ? acc : 0xCCB5B9C6);
 
         footer(MAIN, "Drag the title bar to move. Mouse wheel scrolls. Drag the bottom-right corner to resize.");
     }
@@ -960,66 +961,157 @@ public class SnipScreen extends Screen {
         text("preview", x + 4, y + 4, DIM);
     }
 
+    private static String auto(int v) {
+        return v < 0 ? "Same" : String.valueOf(v);
+    }
+
+    private static final String[] XH_PRESETS = {"White", "Red", "Green", "Cyan", "Yellow", "Pink", "Orange", "Black"};
+    private static final int[][] XH_PRESET_RGB = {
+        {255, 255, 255}, {255, 60, 60}, {60, 255, 110}, {60, 240, 255}, {255, 232, 60}, {255, 79, 216}, {255, 154, 46}, {0, 0, 0}
+    };
+    private int xhPreset;
+
     private void tabCrosshair() {
         SnipConfig c = SnipClient.config;
-        xhPage = subtabs(xhPage, "Shape", "Color & effects");
+        xhPage = subtabs(xhPage, "Shape", "Arms", "Color", "Effects");
         int y0 = cy + 26;
         int half = colW(2);
         int lx = colX(0, 2), rx = colX(1, 2);
         int d;
+        int ry = y0 + 98;
 
         crosshairPreview(rx, y0, half);
 
         if (xhPage == 0) {
             if (toggleRow("Custom crosshair", c.xhEnabled, lx, y0, half, RH, "Replace the vanilla crosshair.")) c.xhEnabled = !c.xhEnabled;
-            d = stepper("Shape", Crosshair.SHAPES[Math.floorMod(c.xhShape, Crosshair.SHAPES.length)], lx, y0 + RS, half, RH, "Cross, X, dot, circle, square, diamond, triangle or T.");
+            d = stepper("Shape", Crosshair.SHAPES[Math.floorMod(c.xhShape, Crosshair.SHAPES.length)], lx, y0 + RS, half, RH, "Cross, X, dot, circle, square, diamond, triangle, T, chevron or star.");
             if (d != 0) c.xhShape = Math.floorMod(c.xhShape + d, Crosshair.SHAPES.length);
             d = stepper("Length / size", String.valueOf(c.xhLength), lx, y0 + RS * 2, half, RH, "Arm length (or radius for round shapes).");
-            if (d != 0) c.xhLength = clamp(c.xhLength + d, 1, 30);
+            if (d != 0) c.xhLength = clamp(c.xhLength + d, 1, 60);
             d = stepper("Thickness", String.valueOf(c.xhThick), lx, y0 + RS * 3, half, RH, "Line thickness in pixels.");
-            if (d != 0) c.xhThick = clamp(c.xhThick + d, 1, 8);
+            if (d != 0) c.xhThick = clamp(c.xhThick + d, 1, 12);
             d = stepper("Gap", String.valueOf(c.xhGap), lx, y0 + RS * 4, half, RH, "Space between the centre and the arms.");
-            if (d != 0) c.xhGap = clamp(c.xhGap + d, 0, 20);
-            if (toggleRow("Center dot", c.xhDot, lx, y0 + RS * 5, half, RH, "A dot in the middle of any shape.")) c.xhDot = !c.xhDot;
-            d = stepper("Dot size", String.valueOf(c.xhDotSize), lx, y0 + RS * 6, half, RH, null);
-            if (d != 0) c.xhDotSize = clamp(c.xhDotSize + d, 1, 8);
+            if (d != 0) c.xhGap = clamp(c.xhGap + d, 0, 40);
+            d = stepper("Scale", c.xhScale + "%", lx, y0 + RS * 5, half, RH, "Scales the whole crosshair around its centre.");
+            if (d != 0) c.xhScale = clamp(c.xhScale + d * 10, 30, 400);
+            d = stepper("Rotation", c.xhRotate + "\u00b0", lx, y0 + RS * 6, half, RH, "Turns the whole crosshair.");
+            if (d != 0) c.xhRotate = Math.floorMod(c.xhRotate + d * 5, 360);
 
-            int ry = y0 + 98;
             d = stepper("Offset X", String.valueOf(c.xhOffX), rx, ry, half, RH, "Move the crosshair left or right.");
-            if (d != 0) c.xhOffX = clamp(c.xhOffX + d, -40, 40);
+            if (d != 0) c.xhOffX = clamp(c.xhOffX + d, -120, 120);
             d = stepper("Offset Y", String.valueOf(c.xhOffY), rx, ry + RS, half, RH, "Move the crosshair up or down.");
-            if (d != 0) c.xhOffY = clamp(c.xhOffY + d, -40, 40);
+            if (d != 0) c.xhOffY = clamp(c.xhOffY + d, -120, 120);
+            if (button("Reset to centre", rx, ry + RS * 2, half, RH, false, "Puts offset X and Y back to 0.")) { c.xhOffX = 0; c.xhOffY = 0; }
+            if (button("Reset all crosshair settings", rx, ry + RS * 3, half, RH, false, "Defaults for every crosshair option.")) resetCrosshair(c);
+        } else if (xhPage == 1) {
             int q = (half - 4) / 2;
-            if (toggleRow("Top", c.xhTop, rx, ry + RS * 2, q, RH, "Show the top arm.")) c.xhTop = !c.xhTop;
-            if (toggleRow("Bottom", c.xhBottom, rx + q + 4, ry + RS * 2, q, RH, "Show the bottom arm.")) c.xhBottom = !c.xhBottom;
-            if (toggleRow("Left", c.xhLeft, rx, ry + RS * 3, q, RH, "Show the left arm.")) c.xhLeft = !c.xhLeft;
-            if (toggleRow("Right", c.xhRight, rx + q + 4, ry + RS * 3, q, RH, "Show the right arm.")) c.xhRight = !c.xhRight;
-        } else {
-            d = stepper("Red", String.valueOf(c.xhR), lx, y0, half, RH, "Crosshair colour.");
-            if (d != 0) c.xhR = clamp(c.xhR + d * 5, 0, 255);
-            d = stepper("Green", String.valueOf(c.xhG), lx, y0 + RS, half, RH, null);
-            if (d != 0) c.xhG = clamp(c.xhG + d * 5, 0, 255);
-            d = stepper("Blue", String.valueOf(c.xhB), lx, y0 + RS * 2, half, RH, null);
-            if (d != 0) c.xhB = clamp(c.xhB + d * 5, 0, 255);
-            d = stepper("Opacity", c.xhAlpha + "%", lx, y0 + RS * 3, half, RH, "How see-through the crosshair is.");
-            if (d != 0) c.xhAlpha = clamp(c.xhAlpha + d * 5, 10, 100);
-            if (toggleRow("Rainbow", c.xhRainbow, lx, y0 + RS * 4, half, RH, "Cycle through colours.")) c.xhRainbow = !c.xhRainbow;
-            d = stepper("Rainbow speed", String.valueOf(c.xhRainbowSpeed), lx, y0 + RS * 5, half, RH, null);
-            if (d != 0) c.xhRainbowSpeed = clamp(c.xhRainbowSpeed + d, 1, 20);
-            if (toggleRow("Outline", c.xhOutline, lx, y0 + RS * 6, half, RH, "Dark outline around the crosshair.")) c.xhOutline = !c.xhOutline;
-            d = stepper("Outline size", String.valueOf(c.xhOutlineSize), lx, y0 + RS * 7, half, RH, null);
-            if (d != 0) c.xhOutlineSize = clamp(c.xhOutlineSize + d, 1, 3);
+            header("Arms", lx, y0);
+            if (toggleRow("Top", c.xhTop, lx, y0 + 14, q, RH, "Show the top arm.")) c.xhTop = !c.xhTop;
+            if (toggleRow("Bottom", c.xhBottom, lx + q + 4, y0 + 14, q, RH, "Show the bottom arm.")) c.xhBottom = !c.xhBottom;
+            if (toggleRow("Left", c.xhLeft, lx, y0 + 14 + RS, q, RH, "Show the left arm.")) c.xhLeft = !c.xhLeft;
+            if (toggleRow("Right", c.xhRight, lx + q + 4, y0 + 14 + RS, q, RH, "Show the right arm.")) c.xhRight = !c.xhRight;
+            d = stepper("Top length", auto(c.xhLenT), lx, y0 + 14 + RS * 2, half, RH, "\"Same\" follows the main length.");
+            if (d != 0) c.xhLenT = clamp(c.xhLenT + d, -1, 60);
+            d = stepper("Bottom length", auto(c.xhLenB), lx, y0 + 14 + RS * 3, half, RH, null);
+            if (d != 0) c.xhLenB = clamp(c.xhLenB + d, -1, 60);
+            d = stepper("Left length", auto(c.xhLenL), lx, y0 + 14 + RS * 4, half, RH, null);
+            if (d != 0) c.xhLenL = clamp(c.xhLenL + d, -1, 60);
+            d = stepper("Right length", auto(c.xhLenR), lx, y0 + 14 + RS * 5, half, RH, null);
+            if (d != 0) c.xhLenR = clamp(c.xhLenR + d, -1, 60);
 
-            int ry = y0 + 98;
-            if (toggleRow("Dynamic spread", c.xhDynamic, rx, ry, half, RH, "The gap widens while you move.")) c.xhDynamic = !c.xhDynamic;
-            d = stepper("Spread amount", String.valueOf(c.xhSpread), rx, ry + RS, half, RH, null);
-            if (d != 0) c.xhSpread = clamp(c.xhSpread + d, 1, 20);
-            if (toggleRow("Color on target", c.xhEntity, rx, ry + RS * 2, half, RH, "Change colour when you aim at an entity.")) c.xhEntity = !c.xhEntity;
-            d = stepper("Target color", Crosshair.ENTITY_COLOR_NAMES[Math.floorMod(c.xhEntColor, Crosshair.ENTITY_COLOR_NAMES.length)], rx, ry + RS * 3, half, RH, null);
-            if (d != 0) c.xhEntColor = Math.floorMod(c.xhEntColor + d, Crosshair.ENTITY_COLOR_NAMES.length);
-            if (toggleRow("Inverted color", c.xhInvert, rx, ry + RS * 4, half, RH,
+            header("Spacing and thickness", rx, ry);
+            d = stepper("Gap X (left/right)", auto(c.xhGapX), rx, ry + 14, half, RH, "\"Same\" follows the main gap.");
+            if (d != 0) c.xhGapX = clamp(c.xhGapX + d, -1, 40);
+            d = stepper("Gap Y (up/down)", auto(c.xhGapY), rx, ry + 14 + RS, half, RH, null);
+            if (d != 0) c.xhGapY = clamp(c.xhGapY + d, -1, 40);
+            d = stepper("Horizontal thickness", auto(c.xhThickH), rx, ry + 14 + RS * 2, half, RH, "Height of the left and right arms.");
+            if (d != 0) c.xhThickH = clamp(c.xhThickH + d, -1, 12);
+            d = stepper("Vertical thickness", auto(c.xhThickV), rx, ry + 14 + RS * 3, half, RH, "Width of the top and bottom arms.");
+            if (d != 0) c.xhThickV = clamp(c.xhThickV + d, -1, 12);
+        } else if (xhPage == 2) {
+            d = stepper("Preset", XH_PRESETS[Math.floorMod(xhPreset, XH_PRESETS.length)], lx, y0, half, RH, "Quick colours. Changes red, green and blue below.");
+            if (d != 0) {
+                xhPreset = Math.floorMod(xhPreset + d, XH_PRESETS.length);
+                int[] rgb = XH_PRESET_RGB[xhPreset];
+                c.xhR = rgb[0]; c.xhG = rgb[1]; c.xhB = rgb[2];
+            }
+            d = stepper("Red", String.valueOf(c.xhR), lx, y0 + RS, half, RH, "Crosshair colour.");
+            if (d != 0) c.xhR = clamp(c.xhR + d * 5, 0, 255);
+            d = stepper("Green", String.valueOf(c.xhG), lx, y0 + RS * 2, half, RH, null);
+            if (d != 0) c.xhG = clamp(c.xhG + d * 5, 0, 255);
+            d = stepper("Blue", String.valueOf(c.xhB), lx, y0 + RS * 3, half, RH, null);
+            if (d != 0) c.xhB = clamp(c.xhB + d * 5, 0, 255);
+            d = stepper("Opacity", c.xhAlpha + "%", lx, y0 + RS * 4, half, RH, "How see-through the crosshair is.");
+            if (d != 0) c.xhAlpha = clamp(c.xhAlpha + d * 5, 10, 100);
+            if (toggleRow("Rainbow", c.xhRainbow, lx, y0 + RS * 5, half, RH, "Cycle through colours.")) c.xhRainbow = !c.xhRainbow;
+            d = stepper("Rainbow speed", String.valueOf(c.xhRainbowSpeed), lx, y0 + RS * 6, half, RH, null);
+            if (d != 0) c.xhRainbowSpeed = clamp(c.xhRainbowSpeed + d, 1, 20);
+
+            if (toggleRow("Outline", c.xhOutline, rx, ry, half, RH, "Outline around the crosshair.")) c.xhOutline = !c.xhOutline;
+            d = stepper("Outline size", String.valueOf(c.xhOutlineSize), rx, ry + RS, half, RH, null);
+            if (d != 0) c.xhOutlineSize = clamp(c.xhOutlineSize + d, 1, 4);
+            d = stepper("Outline red", String.valueOf(c.xhOutR), rx, ry + RS * 2, half, RH, null);
+            if (d != 0) c.xhOutR = clamp(c.xhOutR + d * 15, 0, 255);
+            d = stepper("Outline green", String.valueOf(c.xhOutG), rx, ry + RS * 3, half, RH, null);
+            if (d != 0) c.xhOutG = clamp(c.xhOutG + d * 15, 0, 255);
+            d = stepper("Outline blue", String.valueOf(c.xhOutB), rx, ry + RS * 4, half, RH, null);
+            if (d != 0) c.xhOutB = clamp(c.xhOutB + d * 15, 0, 255);
+            if (toggleRow("Inverted color", c.xhInvert, rx, ry + RS * 5, half, RH,
                 "The crosshair flips the colours behind it, so it is always visible. Ignores color and outline.")) c.xhInvert = !c.xhInvert;
+        } else {
+            header("Centre dot", lx, y0);
+            if (toggleRow("Center dot", c.xhDot, lx, y0 + 14, half, RH, "A dot in the middle of any shape.")) c.xhDot = !c.xhDot;
+            d = stepper("Dot size", String.valueOf(c.xhDotSize), lx, y0 + 14 + RS, half, RH, null);
+            if (d != 0) c.xhDotSize = clamp(c.xhDotSize + d, 1, 16);
+            if (toggleRow("Round dot", c.xhDotCircle, lx, y0 + 14 + RS * 2, half, RH, null)) c.xhDotCircle = !c.xhDotCircle;
+            if (toggleRow("Own dot color", c.xhDotCustom, lx, y0 + 14 + RS * 3, half, RH, "Use the colour below instead of the crosshair colour.")) c.xhDotCustom = !c.xhDotCustom;
+            d = stepper("Dot red", String.valueOf(c.xhDotR), lx, y0 + 14 + RS * 4, half, RH, null);
+            if (d != 0) c.xhDotR = clamp(c.xhDotR + d * 15, 0, 255);
+            d = stepper("Dot green", String.valueOf(c.xhDotG), lx, y0 + 14 + RS * 5, half, RH, null);
+            if (d != 0) c.xhDotG = clamp(c.xhDotG + d * 15, 0, 255);
+            d = stepper("Dot blue", String.valueOf(c.xhDotB), lx, y0 + 14 + RS * 6, half, RH, null);
+            if (d != 0) c.xhDotB = clamp(c.xhDotB + d * 15, 0, 255);
+
+            header("Ring", rx, ry);
+            if (toggleRow("Ring", c.xhRing, rx, ry + 14, half, RH, "A circle around the crosshair.")) c.xhRing = !c.xhRing;
+            d = stepper("Ring radius", String.valueOf(c.xhRingRadius), rx, ry + 14 + RS, half, RH, null);
+            if (d != 0) c.xhRingRadius = clamp(c.xhRingRadius + d, 3, 60);
+            d = stepper("Ring thickness", String.valueOf(c.xhRingThick), rx, ry + 14 + RS * 2, half, RH, null);
+            if (d != 0) c.xhRingThick = clamp(c.xhRingThick + d, 1, 8);
+            if (toggleRow("Shadow", c.xhShadow, rx, ry + 14 + RS * 3, half, RH, "Soft dark copy behind the crosshair.")) c.xhShadow = !c.xhShadow;
+
+            int zy = y0 + 14 + RS * 7 + 8;
+            header("Movement and targets", lx, zy);
+            if (toggleRow("Dynamic spread", c.xhDynamic, lx, zy + 14, half, RH, "The gap widens while you move.")) c.xhDynamic = !c.xhDynamic;
+            d = stepper("Spread amount", String.valueOf(c.xhSpread), lx, zy + 14 + RS, half, RH, null);
+            if (d != 0) c.xhSpread = clamp(c.xhSpread + d, 1, 30);
+            if (toggleRow("Color on target", c.xhEntity, lx, zy + 14 + RS * 2, half, RH, "Change colour when you aim at an entity.")) c.xhEntity = !c.xhEntity;
+            d = stepper("Target color", Crosshair.ENTITY_COLOR_NAMES[Math.floorMod(c.xhEntColor, Crosshair.ENTITY_COLOR_NAMES.length)], lx, zy + 14 + RS * 3, half, RH, null);
+            if (d != 0) c.xhEntColor = Math.floorMod(c.xhEntColor + d, Crosshair.ENTITY_COLOR_NAMES.length);
+            if (toggleRow("Pulse", c.xhPulse, rx, zy + 14, half, RH, "The gap breathes in and out.")) c.xhPulse = !c.xhPulse;
+            d = stepper("Pulse speed", String.valueOf(c.xhPulseSpeed), rx, zy + 14 + RS, half, RH, null);
+            if (d != 0) c.xhPulseSpeed = clamp(c.xhPulseSpeed + d, 1, 20);
+            d = stepper("Pulse size", String.valueOf(c.xhPulseAmt), rx, zy + 14 + RS * 2, half, RH, null);
+            if (d != 0) c.xhPulseAmt = clamp(c.xhPulseAmt + d, 1, 20);
         }
+    }
+
+    private static void resetCrosshair(SnipConfig c) {
+        SnipConfig f = new SnipConfig();
+        boolean on = c.xhEnabled;
+        c.xhShape = f.xhShape; c.xhLength = f.xhLength; c.xhThick = f.xhThick; c.xhGap = f.xhGap;
+        c.xhDot = f.xhDot; c.xhDotSize = f.xhDotSize; c.xhR = f.xhR; c.xhG = f.xhG; c.xhB = f.xhB; c.xhAlpha = f.xhAlpha;
+        c.xhRainbow = f.xhRainbow; c.xhOutline = f.xhOutline; c.xhOutlineSize = f.xhOutlineSize; c.xhDynamic = f.xhDynamic;
+        c.xhOffX = 0; c.xhOffY = 0; c.xhInvert = false;
+        c.xhTop = c.xhBottom = c.xhLeft = c.xhRight = true;
+        c.xhLenT = c.xhLenB = c.xhLenL = c.xhLenR = -1;
+        c.xhGapX = c.xhGapY = c.xhThickH = c.xhThickV = -1;
+        c.xhRing = false; c.xhRingRadius = 10; c.xhRingThick = 1;
+        c.xhDotCircle = false; c.xhDotCustom = false;
+        c.xhOutR = c.xhOutG = c.xhOutB = 0;
+        c.xhShadow = false; c.xhPulse = false; c.xhPulseSpeed = 5; c.xhPulseAmt = 3;
+        c.xhScale = 100; c.xhRotate = 0;
+        c.xhEnabled = on;
     }
 
     // ----- Combat -----
@@ -1237,7 +1329,6 @@ public class SnipScreen extends Screen {
         l.add(new Mod("Auto Crystal", "Combat", "Places and breaks crystals.", () -> c.autoCrystal, () -> c.autoCrystal = !c.autoCrystal, T_COMBAT));
         l.add(new Mod("HUD Widgets", "HUD", "FPS, coordinates, armor and more.", () -> c.hudMaster, () -> c.hudMaster = !c.hudMaster, T_HUD));
         l.add(new Mod("Minimap", "HUD", "Top-down map of your surroundings.", () -> c.mmOn, () -> c.mmOn = !c.mmOn, T_HUD));
-        l.add(new Mod("Spotify", "Social", "Now playing and controls.", () -> c.spotifyOn, () -> { c.spotifyOn = !c.spotifyOn; Spotify.reload(); }, T_SPOT));
         l.add(new Mod("Emotes", "Social", "Emote wheel on a hotkey.", () -> c.emotesOn, () -> c.emotesOn = !c.emotesOn, T_COS));
         l.add(new Mod("Particle Cosmetics", "Social", "Halo, wings, orbs and trails.", () -> c.cosOn, () -> c.cosOn = !c.cosOn, T_COS));
         return l;
@@ -1420,53 +1511,6 @@ public class SnipScreen extends Screen {
         if (button("Clear entities", rx, py + 24, half, 20, false, null)) c.texEnts.clear();
     }
 
-    // ----- Spotify -----
-
-    private void tabSpotify() {
-        SnipConfig c = SnipClient.config;
-        int half = colW(2);
-        int lx = colX(0, 2), rx = colX(1, 2);
-        int d;
-
-        if (toggleRow("Spotify", c.spotifyOn, lx, cy, half, RH, "Show what is playing and control it.")) {
-            c.spotifyOn = !c.spotifyOn;
-            Spotify.reload();
-        }
-        rrect(lx, cy + RS, cw, 62, 0xFF1B1D26);
-        text(fit(Spotify.title.isEmpty() ? "Nothing playing" : Spotify.title, cw - 16), lx + 8, cy + RS + 8, WHITE);
-        text(fit(Spotify.artist.isEmpty() ? Spotify.status : Spotify.artist, cw - 16), lx + 8, cy + RS + 21, LIGHT);
-        int barW = cw - 16 - 70;
-        g.fill(lx + 8, cy + RS + 38, lx + 8 + barW, cy + RS + 41, 0xFF3A3D4A);
-        if (Spotify.durationMs > 0) {
-            g.fill(lx + 8, cy + RS + 38, lx + 8 + (int) (barW * Spotify.progressMs / (double) Spotify.durationMs), cy + RS + 41, acc);
-        }
-        text(Spotify.time(Spotify.progressMs) + " / " + Spotify.time(Spotify.durationMs), lx + 8 + barW + 6, cy + RS + 35, DIM);
-        text(fit(Spotify.device.isEmpty() ? "" : "On: " + Spotify.device, cw - 16), lx + 8, cy + RS + 48, DIM);
-
-        int by = cy + RS + 70;
-        int bw = (cw - 16) / 3;
-        if (button("Previous", lx, by, bw, RH, false, null)) Spotify.previous();
-        if (button(Spotify.playing ? "Pause" : "Play", lx + bw + 8, by, bw, RH, true, null)) Spotify.playPause();
-        if (button("Next", lx + (bw + 8) * 2, by, bw, RH, false, null)) Spotify.next();
-
-        d = stepper("Volume", Spotify.volume < 0 ? "?" : Spotify.volume + "%", lx, by + RS, half, RH, "Changes the volume of the Spotify device.");
-        if (d != 0) Spotify.setVolume((Spotify.volume < 0 ? 50 : Spotify.volume) + d * 10);
-        SnipConfig.Widget w = Hud.widget(c, "spotify");
-        if (toggleRow("Show on screen", w.on, rx, by + RS, half, RH, "Adds a now-playing line to your HUD. Move it in the HUD editor.")) w.on = !w.on;
-        d = stepper("Refresh every", c.spotifyPoll + " s", lx, by + RS * 2, half, RH, null);
-        if (d != 0) c.spotifyPoll = clamp(c.spotifyPoll + d, 2, 15);
-        if (button("Reload token file", rx, by + RS * 2, half, RH, false, "Re-read config/snip-spotify.json.")) Spotify.reload();
-
-        keyLine("Play / pause key", "spotify:play", lx, by + RS * 3, half);
-        keyLine("Next key", "spotify:next", rx, by + RS * 3, half);
-        keyLine("Previous key", "spotify:prev", lx, by + RS * 4, half);
-
-        text("Setup: open config/snip-spotify.json and paste a Spotify access token", lx + 4, by + RS * 5 + 4, LIGHT);
-        text("(developer.spotify.com > Web API > Get Token, lasts 1 hour), or fill in", lx + 4, by + RS * 5 + 16, LIGHT);
-        text("client_id, client_secret and refresh_token so it renews itself. Controls need Premium.", lx + 4, by + RS * 5 + 28, LIGHT);
-        text(fit("Status: " + Spotify.status, cw), lx + 4, by + RS * 5 + 44, DIM);
-    }
-
     // ----- Extras -----
 
     private void tabExtras() {
@@ -1479,13 +1523,21 @@ public class SnipScreen extends Screen {
         if (toggleRow("Fullbright", c.fullbright, lx, cy + 14, half, RH, "Night vision effect on your client, so everything is bright.")) c.fullbright = !c.fullbright;
         keyLine("Hotkey", "fullbright", lx, cy + 14 + RS, half);
 
-        header("Zoom (hold the key)", lx, cy + 14 + RS * 2 + 4);
-        int zy = cy + 14 + RS * 2 + 18;
+        d = stepper("Invisible armor", ArmorHider.MODES[Math.floorMod(c.armorHide, ArmorHider.MODES.length)], lx, cy + 14 + RS * 2, half, RH,
+            "Hides worn armor on your screen only. Only mine hides your own armor (visible in third person and freecam); Everyone hides all players' armor.");
+        if (d != 0) c.armorHide = Math.floorMod(c.armorHide + d, ArmorHider.MODES.length);
+        keyLine("Cycle armor key", "armorcycle", lx, cy + 14 + RS * 3, half);
+        text(fit(ArmorHider.status(), half), lx + 4, cy + 14 + RS * 4 - 2, DIM);
+
+        header("Zoom (hold the key)", lx, cy + 14 + RS * 4 + 12);
+        int zy = cy + 14 + RS * 4 + 26;
         if (toggleRow("Zoom enabled", c.zoomEnabled, lx, zy, half, RH, "Hold the zoom key to zoom in.")) c.zoomEnabled = !c.zoomEnabled;
-        d = stepper("Strength", (c.zoomStrength / 10) + "." + (c.zoomStrength % 10) + "x", lx, zy + RS, half, RH, "How far it zooms. Limited by Minecraft's minimum FOV of 30.");
-        if (d != 0) c.zoomStrength = clamp(c.zoomStrength + d * 5, 15, 120);
+        d = stepper("Strength", (c.zoomStrength / 10) + "." + (c.zoomStrength % 10) + "x", lx, zy + RS, half, RH, "How far it zooms. You can also scroll the mouse wheel while holding the zoom key.");
+        if (d != 0) c.zoomStrength = clamp(c.zoomStrength + d * 10, 11, Modules.MAX_ZOOM);
         if (toggleRow("Smooth", c.zoomSmooth, lx, zy + RS * 2, half, RH, "Ease in and out instead of snapping.")) c.zoomSmooth = !c.zoomSmooth;
         keyLine("Zoom key", "zoom", lx, zy + RS * 3, half);
+        if (toggleRow("Mouse wheel zoom", c.zoomScroll, lx, zy + RS * 4, half, RH, "Scroll while holding the zoom key to zoom more or less. Your hotbar does not scroll.")) c.zoomScroll = !c.zoomScroll;
+        if (toggleRow("Slower mouse", c.zoomSens, lx, zy + RS * 5, half, RH, "Lowers mouse sensitivity while zoomed.")) c.zoomSens = !c.zoomSens;
 
         header("Death position", rx, cy);
         if (toggleRow("Remember where I died", c.deathPos, rx, cy + 14, half, RH, "Saves your death point.")) c.deathPos = !c.deathPos;
@@ -1502,7 +1554,7 @@ public class SnipScreen extends Screen {
         }
         keyLine("Hotkey", "screenshot", rx, cy + 14 + RS * 7 + 18, half);
 
-        int by = cy + 14 + RS * 8 + 24;
+        int by = cy + 14 + RS * 10 + 36;
         header("Instant chat commands (no typing, sent at once)", lx, by);
         String[] cmds = {"rtp", "ah", "friends", "home", "sell"};
         for (int i = 0; i < cmds.length; i++) {
@@ -1543,18 +1595,25 @@ public class SnipScreen extends Screen {
         int my0 = cy + RS * 3 + 18 + 4 * RS + 6;
         header("Minimap", lx, my0);
         if (toggleRow("Minimap", c.mmOn, lx, my0 + 14, half, RH, "Top-down map of the blocks around you.")) c.mmOn = !c.mmOn;
-        d = stepper("Size", c.mmSize + " px", rx, my0 + 14, half, RH, null);
-        if (d != 0) c.mmSize = clamp(c.mmSize + d * 8, 48, 220);
-        d = stepper("Zoom (blocks per dot)", String.valueOf(c.mmZoom), lx, my0 + 14 + RS, half, RH, "Higher shows a larger area.");
-        if (d != 0) c.mmZoom = clamp(c.mmZoom + d, 1, 4);
+        d = stepper("Size", c.mmSize + " px", rx, my0 + 14, half, RH, "Width and height of the map.");
+        if (d != 0) c.mmSize = clamp(c.mmSize + d * 8, 48, 300);
+        d = stepper("Detail / zoom", Minimap.LEVEL_NAMES[clamp(c.mmLevel, 1, Minimap.LEVELS) - 1], lx, my0 + 14 + RS, half, RH,
+            "Closer levels draw the real texture of every block. Farther levels show a bigger area.");
+        if (d != 0) c.mmLevel = clamp(c.mmLevel - d, 1, Minimap.LEVELS);
         d = stepper("Shape", c.mmShape == 0 ? "Square" : "Circle", rx, my0 + 14 + RS, half, RH, null);
         if (d != 0) c.mmShape = 1 - c.mmShape;
-        d = stepper("Opacity", c.mmAlpha + "%", lx, my0 + 14 + RS * 2, half, RH, null);
+        d = stepper("View", Minimap.MODES[Math.floorMod(c.mmMode, Minimap.MODES.length)], lx, my0 + 14 + RS * 2, half, RH,
+            "Auto switches to a cave view when you are underground. Surface always shows the top. Cave always shows your level.");
+        if (d != 0) c.mmMode = Math.floorMod(c.mmMode + d, Minimap.MODES.length);
+        d = stepper("Corner radius", String.valueOf(c.mmRound), rx, my0 + 14 + RS * 2, half, RH, "Rounded corners of the square map.");
+        if (d != 0) c.mmRound = clamp(c.mmRound + d * 2, 0, 40);
+        d = stepper("Opacity", c.mmAlpha + "%", lx, my0 + 14 + RS * 3, half, RH, null);
         if (d != 0) c.mmAlpha = clamp(c.mmAlpha + d * 10, 30, 100);
-        if (toggleRow("Border", c.mmBorder, rx, my0 + 14 + RS * 2, half, RH, null)) c.mmBorder = !c.mmBorder;
-        if (toggleRow("Show finder results", c.mmFinds, lx, my0 + 14 + RS * 3, half, RH, "Dots for sus chunks and other finds.")) c.mmFinds = !c.mmFinds;
-        if (toggleRow("Show other players", c.mmPlayers, rx, my0 + 14 + RS * 3, half, RH, null)) c.mmPlayers = !c.mmPlayers;
-        keyLine("Minimap hotkey", "minimap", lx, my0 + 14 + RS * 4, half);
+        if (toggleRow("Border", c.mmBorder, rx, my0 + 14 + RS * 3, half, RH, null)) c.mmBorder = !c.mmBorder;
+        if (toggleRow("Show finder results", c.mmFinds, lx, my0 + 14 + RS * 4, half, RH, "Dots for sus chunks and other finds.")) c.mmFinds = !c.mmFinds;
+        if (toggleRow("Show other players", c.mmPlayers, rx, my0 + 14 + RS * 4, half, RH, null)) c.mmPlayers = !c.mmPlayers;
+        if (toggleRow("Coordinates", c.mmCoords, lx, my0 + 14 + RS * 5, half, RH, "Your coordinates under the map.")) c.mmCoords = !c.mmCoords;
+        keyLine("Minimap hotkey", "minimap", rx, my0 + 14 + RS * 5, half);
     }
 
     // ----- Hotkeys -----
@@ -1603,11 +1662,11 @@ public class SnipScreen extends Screen {
             if (d != 0) c.uiAlpha = clamp(c.uiAlpha + d * 5, 40, 100);
             d = stepper("Outline thickness", c.outlineThick + " px", lx, y + RS, half, RH, "Thickness of window and button outlines.");
             if (d != 0) c.outlineThick = clamp(c.outlineThick + d, 1, 4);
-            d = stepper("Logo style", LOGO_STYLES[Math.floorMod(c.logoStyle, LOGO_STYLES.length)], lx, y + RS * 2, half, RH, "Italic, neon, rainbow, chrome, fire, ice, sunset, gold, toxic or glitch.");
+            d = stepper("Logo style", LOGO_STYLES[Math.floorMod(c.logoStyle, LOGO_STYLES.length)], lx, y + RS * 2, half, RH, "20 looks, many of them animated.");
             if (d != 0) c.logoStyle = Math.floorMod(c.logoStyle + d, LOGO_STYLES.length);
             d = stepper("Logo size", String.valueOf(c.logoScale), lx, y + RS * 3, half, RH, null);
             if (d != 0) c.logoScale = clamp(c.logoScale + d, 1, 3);
-            d = stepper("Logo font", LOGO_FONTS[Math.floorMod(c.logoFont, LOGO_FONTS.length)], lx, y + RS * 4, half, RH, "Slanted, upright or wide lettering.");
+            d = stepper("Logo font", LOGO_FONTS[Math.floorMod(c.logoFont, LOGO_FONTS.length)], lx, y + RS * 4, half, RH, "Slanted, upright, wide, hollow, 3D, dotted, scanline or bold lettering.");
             if (d != 0) c.logoFont = Math.floorMod(c.logoFont + d, LOGO_FONTS.length);
 
             header("Accent color", rx, y0);

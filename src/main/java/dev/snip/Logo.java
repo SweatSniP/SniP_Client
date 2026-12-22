@@ -25,9 +25,12 @@ public final class Logo {
         G.put('T', new String[]{"######", "######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##.."});
     }
 
+    public static final int FONT_COUNT = 8;
+    public static final int STYLE_COUNT = 20;
+
     private static int font() {
         SnipConfig c = SnipClient.config;
-        return c == null ? 0 : Math.floorMod(c.logoFont, 3);
+        return c == null ? 0 : Math.floorMod(c.logoFont, FONT_COUNT);
     }
 
     private static int advance(int scale) {
@@ -42,7 +45,15 @@ public final class Logo {
         return 9 * scale;
     }
 
-    private static int rowColor(int style, int row, int c1, int c2, int letter, long ms) {
+    private static boolean inside(String[] glyph, int row, int col) {
+        return set(glyph, row - 1, col) && set(glyph, row + 1, col) && set(glyph, row, col - 1) && set(glyph, row, col + 1);
+    }
+
+    private static boolean set(String[] glyph, int row, int col) {
+        return row >= 0 && row < 9 && col >= 0 && col < 6 && glyph[row].charAt(col) == '#';
+    }
+
+    private static int rowColor(int style, int row, int col, int c1, int c2, int letter, long ms) {
         float t = row / 8f;
         switch (style) {
             case 2: {
@@ -62,6 +73,37 @@ public final class Logo {
             case 6: return Colors.lerp(0xFFB347, 0x8E3CF0, t);          // sunset
             case 7: return Colors.lerp(0xFFE27A, 0xB8860B, t);          // gold
             case 8: return Colors.lerp(0x7CFF9B, 0x0E8F4A, t);          // toxic
+            case 10: return Colors.lerp(0xFF5CE1, 0x37F0FF, t);         // vaporwave
+            case 11: {                                                    // lava
+                float w = (float) Math.sin(ms / 260.0 + letter * 1.3 + row * 0.9) * 0.5f + 0.5f;
+                return Colors.lerp(Colors.lerp(0xFFE45C, 0xFF5A14, t), 0x9B1204, w * 0.45f);
+            }
+            case 12: {                                                    // ocean
+                float w = (float) Math.sin(ms / 320.0 + letter * 0.8 - row * 0.7) * 0.5f + 0.5f;
+                return Colors.lerp(Colors.lerp(0x9BF2FF, 0x0A5FB0, t), 0x1AD6C8, w * 0.35f);
+            }
+            case 13: {                                                    // aurora
+                float a = (ms / 1400.0f + letter * 0.15f + t * 0.35f) % 1f;
+                int top = a < 0.5f ? Colors.lerp(0x4DFFB5, 0x7A5CFF, a * 2f) : Colors.lerp(0x7A5CFF, 0x4DFFB5, (a - 0.5f) * 2f);
+                return Colors.lerp(top, 0x10204A, t * 0.55f);
+            }
+            case 14: {                                                    // matrix
+                float sweep = (float) ((ms / 90.0 + letter * 2) % 14) - 2;
+                float d = Math.abs(row - sweep);
+                return Colors.lerp(0x0B8F2E, 0xC8FFD2, Math.max(0f, 1f - d / 2.5f));
+            }
+            case 15: return ((row + letter) & 1) == 0 ? 0xFF8CCB : 0xFFF2F8;   // candy
+            case 16: {                                                    // sparkle
+                int baseC = Colors.lerp(0xBFD4FF, 0x6C7CFF, t);
+                long h = (ms / 120 + letter * 31L + row * 17L) * 2654435761L;
+                return ((h >>> 7) & 15) == 0 ? 0xFFFFFF : baseC;
+            }
+            case 17: {                                                    // pulse
+                float p = (float) Math.sin(ms / 380.0) * 0.5f + 0.5f;
+                return Colors.lerp(Colors.lerp(c1, c2, t), 0xFFFFFF, p * 0.35f);
+            }
+            case 18: return Colors.lerp(0x5E7BFF, 0x2A0F5C, t);         // midnight
+            case 19: return Colors.lerp(0xFF4A4A, 0x5A0000, t);         // blood
             case 1:
                 return Colors.lerp(c1, c2, t * 0.6f);
             default: { // italic: gradient with a shine on the top rows
@@ -88,13 +130,19 @@ public final class Logo {
 
                 for (int row = 0; row < 9; row++) {
                     int shear = font == 0 ? (8 - row) * scale / 4 : 0;
-                    int fill = 0xFF000000 | rowColor(style, row, c1, c2, li, ms);
+                    int fill = 0xFF000000 | rowColor(style, row, 0, c1, c2, li, ms);
                     for (int col = 0; col < 6; col++) {
                         if (glyph[row].charAt(col) != '#') continue;
+                        if (font == 3 && inside(glyph, row, col)) continue;      // hollow: edges only
+                        if (font == 6 && (row & 1) == 1) continue;                // scanlines
                         int px = gx + shear + col * pw;
                         int py = y + row * scale;
 
                         if (pass == 0) {
+                            if (font == 4) {
+                                int dark = 0xFF000000 | Colors.lerp(rowColor(style, row, col, c1, c2, li, ms), 0x000000, 0.6f);
+                                for (int k = Math.max(2, scale); k >= 1; k--) g.fill(px + k, py + k, px + pw + k, py + scale + k, dark);
+                            }
                             if (style == 1) {
                                 g.fill(px - scale, py - scale, px + pw + scale, py + 2 * scale, Colors.argb(0x14, c1));
                                 g.fill(px - scale / 2, py - scale / 2, px + pw + scale / 2, py + scale + scale / 2, Colors.argb(0x26, c1));
@@ -109,7 +157,14 @@ public final class Logo {
                             }
                         } else {
                             int col2 = style == 9 ? 0xFF000000 | Colors.lerp(c1, 0xFFFFFF, 0.5f - row / 16f) : fill;
-                            g.fill(px, py, px + pw, py + scale, col2);
+                            if (font == 5) {
+                                int in = Math.max(1, scale / 4);
+                                g.fill(px + in, py + in, px + pw - in, py + scale - in, col2);      // dotted
+                            } else if (font == 7) {
+                                g.fill(px, py, px + pw + Math.max(1, scale / 2), py + scale, col2);   // bold
+                            } else {
+                                g.fill(px, py, px + pw, py + scale, col2);
+                            }
                         }
                     }
                 }

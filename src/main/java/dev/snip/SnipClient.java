@@ -55,7 +55,6 @@ public class SnipClient implements ClientModInitializer {
             Emotes.tick(client, config);
             Cosmetics.tick(client, config);
             Routes.tick(client, config);
-            if (config.spotifyOn) Spotify.tick(config);
             Hud.tick(client, config);
             Combat.tick(client, config);
             Builder.tick(client, config);
