@@ -35,3 +35,23 @@ Run the GitHub Actions workflow, or `gradle build`. The jar is `build/libs/snip-
 - Smooth window corners and resize handle (drawn at real screen-pixel resolution).
 - Logo: 8 fonts, 20 styles.
 - Invisible armor (Extras tab): Off, Only mine, Everyone. Uses two small mixins; if the game's method is not found they are skipped.
+
+## 5.1
+
+- 9 menu languages (English, Deutsch, Français, Español, Português, Italiano, Polski, Русский, Magyar). Change it live in Theme > Language, no restart. Only menu text is translated; some live HUD text stays English.
+- Sounds tab (menu click, toggle, hit, kill, low health, pickup) with sound choice, pitch and volume. Menu click ripples and a glow that follows your mouse.
+- Combat feedback: hit marker, hit/kill sounds, low-health warning, damage tint. TNT timer above lit TNT. Pickup display.
+- Block outline with full style, colour, opacity, thickness, rainbow and pulse.
+- Portal screens, hotbar scroll stop, low fire, much stronger zoom (hold key + wheel, up to 1000x), smoother emotes.
+- Inventory search (Ctrl+F), shulker peek, enchantment descriptions.
+- New HUD widgets: watermark logo, CPU, GPU, VRAM (NVIDIA only, via nvidia-smi), fall damage, ender pearl cooldown, stopwatch, saturation bar, pickups.
+- 3D cosmetics (hats, face items, shoulder pets, capes, auras). Built in, only you see them. Skins and capes from skin websites are not possible.
+- Minimap rewritten as one smooth texture, 9 zoom levels, rotation, mobs/items/players, waypoints, chunk lines. Turn on "Fix map colours" if colours look swapped.
+- New mixins (all optional, skipped silently if a target is missing): portal, hotbar scroll, fire, FOV.
+
+## 5.0.1
+- Fast rounded corners (sprites), cheaper animated backgrounds (22), 30 logo styles
+- Tab bar can sit Left / Top / Right / Bottom
+- Block finder shows the real texture for blocks without an item
+- 20 new HUD widgets (keystrokes, CPS, potions, biome, Nether coords, light level, RAM, session time, target block, item counts, durability, hunger, XP, chunk, inventory slots, world time, players, server, armor %, yaw/pitch); the HUD editor pages through them
+- Waypoints (box + line, per dimension) and a "copy my coordinates" hotkey in the Extras tab
